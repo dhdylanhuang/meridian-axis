@@ -33,8 +33,8 @@ deployed work and the evidence available to the next contributor.
 | Portfolio Changes | Two approved UTC dates, ranked signed GBP holding changes, quantity flags, cash and concentration, and comparable saved classification weights with dated holding evidence |
 | AI portfolio export | Holdings Markdown download and versioned same-origin JSON with monthly changes, exposures and Meridian risk |
 
-**Deployed sources at handoff** are gateway, session owner and sync
-`1c25a07`. The gateway runs the private Rust WASM service and
+**Deployed sources at handoff** are gateway and sync `b9eba35` and
+session owner `1c25a07`. The gateway runs the private Rust WASM service and
 serves the dashboard. The existing session and sync Workers enforce the
 two-member scope around database and broker work. Schema `0008` and the
 ten-minute refresh with sixty-day detailed retention are the operating baseline.
@@ -58,6 +58,31 @@ recorded. Private receipts and workbook records stay out of Git. Deployment
 versions above refer to the application source. The documentation revision is
 tracked separately in Git history.
 
+
+## Observed performance continuity · 1 December 2026
+
+A read-only audit found approved snapshots through Friday 27 November, a
+weekend gap on 28–29 November, and resumed collection on 30 November.
+The former calculation required a mark on consecutive UTC dates and used
+the latest mark for each day even if completed funding evidence lagged it.
+
+Gateway and sync `b9eba35` link a fully funded Friday-to-Monday interval as a
+single observed return. If funding coverage ends before a newer capture on
+the same UTC date, performance uses the latest approved in-coverage capture
+from that date. The raw History chart retains the original observations and
+gaps. The home cards show the eligible capture time and funding lag. The
+existing snapshot refresh also refreshes visible Overview and History
+performance after a 30-minute cooldown. No broker requests or statistical
+risk inputs are added by this change.
+
+The Rust performance target passed 12 cases. The bounded Python funding and
+History checks passed three cases, and six targeted browser-state tests
+passed. The release preserved Schema 2 and verified both active source
+annotations, eight exact assets, WASM health, anonymous denials, bindings,
+and the ten-minute schedule. A replay against saved production inputs
+reproduced the earlier cutoff. An authenticated live History check advanced
+both figures through 14:50 UTC on 1 December with the weekend interval
+eligible. The temporary verification session was revoked.
 
 ## AI portfolio export · Schema 2 release
 
