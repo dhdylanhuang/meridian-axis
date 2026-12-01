@@ -89,7 +89,10 @@ benchmark endpoint. The comparison is provisional and shows both capture
 times and benchmark price times. The benchmark return is the closing price
 ratio less one. Difference is portfolio return less benchmark return in
 percentage points, calculated before display rounding. A missing endpoint
-stays blank. The dashboard does not bridge gaps to infer a daily result.
+stays blank. When Saturday and Sunday have no saved observations, a Friday
+and Monday pair with verified funding coverage can form one multi-day
+observed return. It supplies no return for the individual weekend dates.
+Missing weekdays and unusable captures still break the chain.
 
 When a reviewed close series is absent, History uses the per-share GBP
 `current_price` of the exact Trading 212 listing `VUAGl_EQ` from the same
@@ -110,6 +113,10 @@ times and the number of intervals. Ties retain the earlier peak and trough.
 A missing interval breaks the stretch. If newer intervals are unavailable,
 the last eligible capture remains the explicit cutoff. This descriptive
 series uses the observed performance timing rather than an exchange clock.
+When the newest observation on the funding cutoff's UTC date falls after
+completed funding coverage, observed performance can use the latest approved
+snapshot saved within coverage on that date. History keeps its original raw
+snapshot and both home cards disclose the funding lag.
 
 ## Return series and risk conventions
 

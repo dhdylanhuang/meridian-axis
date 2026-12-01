@@ -97,6 +97,38 @@ fn gaps_and_unverified_input_block_returns() {
 }
 
 #[test]
+fn covered_weekends_link_observed_returns_and_missing_weekdays_still_break_them() {
+    let mut req = request();
+    let days = req["days"].as_array_mut().unwrap();
+    let first = NaiveDate::from_ymd_opt(2025, 12, 4).unwrap();
+    for (i, day) in days.iter_mut().enumerate() {
+        let date = first.checked_add_days(Days::new(i as u64)).unwrap();
+        *day = json!({"date":date,"status":"observed","total_value":"100",
+            "captured_at":format!("{date}T16:00:00+00:00"),
+            "vuag_mark":{"at":format!("{date}T16:00:01+00:00"),"price_gbp":"100"}});
+    }
+    days[86] = json!({"date":"2026-02-28","status":"missing"});
+    days[87] = json!({"date":"2026-03-01","status":"missing"});
+    days[88]["total_value"] = json!("90");
+    days[89]["total_value"] = json!("95");
+    req["coverage"]["end_at"] = json!("2026-03-03T17:00:00+00:00");
+    req["coverage"]["completed_at"] = json!("2026-03-03T18:00:00+00:00");
+    let report = calculate(&req);
+    let weekend = &report["intervals"][85];
+    assert_eq!(weekend["start_date"], "2026-02-27");
+    assert_eq!(weekend["end_date"], "2026-03-02");
+    assert_eq!(weekend["return_pct"], "-10");
+    assert_eq!(report["drawdown"]["as_of"], "2026-03-03T16:00:00+00:00");
+    assert_eq!(report["drawdown"]["current_pct"], "5");
+    assert_eq!(report["benchmark"]["latest_stretch"]["end_date"], "2026-03-03");
+
+    req["days"][88] = json!({"date":"2026-03-02","status":"missing"});
+    let report = calculate(&req);
+    assert_eq!(report["drawdown"]["as_of"], "2026-02-27T16:00:00+00:00");
+    assert_eq!(report["benchmark"]["latest_stretch"]["end_date"], "2026-02-27");
+}
+
+#[test]
 fn longer_year_series_does_not_expand_chart_or_expose_old_transactions() {
     let mut req = request();
     let first = NaiveDate::from_ymd_opt(2025, 12, 31).unwrap();

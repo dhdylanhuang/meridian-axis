@@ -543,6 +543,38 @@ test('overview History retry is cancelled when private state is cleared', async 
   assert.equal(ui.el('overview-comparison').textContent, '—');
 });
 
+test('overview refreshes saved performance after its cooldown and explains the funding cutoff', async () => {
+  let historyReads = 0;
+  const asOf = '2026-03-31T08:10:00Z';
+  const ui = setup(async path => {
+    if (path.endsWith('/snapshot')) return Response.json(snapshot());
+    historyReads++;
+    const report = historyResult({
+      funding:[], intervals:[], funding_coverage:{end_at:'2026-03-31T08:20:00Z'},
+      benchmark:{state:'broker_observed', intervals:[], latest_stretch:{
+        start_date:'2026-03-30', end_date:'2026-03-31', end_at:asOf,
+        portfolio_pct:'2', benchmark_pct:'1', difference_pp:'1', intervals:1,
+      }},
+      drawdown:{current_pct:'5', worst_pct:'6', as_of:asOf},
+    }, 'available');
+    Object.assign(report.days[89],{status:'observed',total_value:'100',captured_at:'2026-03-31T15:00:00Z'});
+    return Response.json(report);
+  });
+  ui.view.start();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(historyReads, 1);
+  assert.match(content(ui.el('overview-comparison-period')), /through 9:10am.*awaiting funding evidence/);
+  assert.match(content(ui.el('overview-risk-period')), /awaiting funding evidence/);
+  await ui.visibility(true);
+  ui.advance(29 * 60_000);
+  await ui.visibility(false);
+  assert.equal(historyReads, 1);
+  await ui.visibility(true);
+  ui.advance(60_000);
+  await ui.visibility(false);
+  assert.equal(historyReads, 2);
+});
+
 test('late History reads cannot repopulate a signed-out dashboard',async()=>{
  let finish;
  const ui=setup(()=>new Promise(resolve=>finish=resolve));

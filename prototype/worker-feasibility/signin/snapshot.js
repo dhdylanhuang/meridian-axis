@@ -6,6 +6,7 @@
   const tabTrail = [];
   let history = null, historyRequest = null, historyIndex = 0;
   let historyRetry = null, historyFailures = 0, nextHistoryRead = 0;
+  const HISTORY_REFRESH_INTERVAL = 30 * 60_000;
   const HISTORY_RETRY_DELAYS = [1500, 5000, 15000];
   const HISTORY_TEMPORARY_STATES = new Set([
     'funding_evidence_unavailable', 'calculation_timeout', 'calculation_unavailable',
@@ -269,6 +270,7 @@
       if (history) drawHistory();
       else void loadHistory();
     }
+    if (history && (tab === 'axis-tab' || tab === 'history-tab')) resumeHistory();
     if (tab === 'changes-tab') setChangesDates();
     window.meridianDiversification?.setOpen(tab === 'meridian-tab');
     if (tab === 'risk-tab') {
@@ -794,7 +796,7 @@
       add(section, 'p', 'Funding and adjusted performance are temporarily unavailable. Reload History to try again.');
       return;
     }
-    add(section, 'p', 'Modified Dietz approximation using saved Trading 212 account values and timed external flows. Longer periods link eligible daily intervals. Retained dividends and interest stay in account performance.');
+    add(section, 'p', 'Modified Dietz approximation using saved Trading 212 account values and timed external flows. A covered Friday-to-Monday interval spans the weekend as one return. Retained dividends and interest stay in account performance.');
     const stretch = report.longest_valuation;
     add(section, 'p', stretch
       ? `Longest uninterrupted valuation stretch · ${periodRange(stretch)} UTC · ${stretch.days} saved days.`
@@ -805,7 +807,7 @@
       : 'A completed funding history with a usable coverage window is unavailable.');
     const results = exposureTable(section, ['Period', 'UTC dates', 'Eligible intervals', 'Adjusted return or reason'], 'Adjusted performance');
     for (const [label, item] of [
-      ['Latest eligible daily interval', report.latest_eligible], ['Longest eligible stretch', report.longest_eligible],
+      ['Latest eligible interval', report.latest_eligible], ['Longest eligible stretch', report.longest_eligible],
       ['Month to date', report.month_to_date], ['Year to date', report.year_to_date],
     ]) {
       const row = add(results, 'tr');
@@ -838,8 +840,8 @@
     }
     const intervals = add(section, 'details');
     const eligible = report.intervals.filter(item => item.return_pct != null).length;
-    add(intervals, 'summary', `Daily return intervals · ${eligible} of ${report.intervals.length} eligible`);
-    const checks = exposureTable(intervals, ['UTC dates', 'Account captures (London)', 'External flows', 'Net funding', 'Adjusted return or reason'], 'Daily return eligibility');
+    add(intervals, 'summary', `Observed return intervals · ${eligible} of ${report.intervals.length} eligible`);
+    const checks = exposureTable(intervals, ['UTC dates', 'Account captures (London)', 'External flows', 'Net funding', 'Adjusted return or reason'], 'Observed return eligibility');
     for (const item of [...report.intervals].reverse()) {
       const row = add(checks, 'tr');
       add(row, 'td', periodRange(item));
@@ -1004,6 +1006,9 @@
   function renderOverview() {
     const report = history?.performance;
     const matched = report?.benchmark?.latest_stretch;
+    const latestCapture = history?.days.slice().reverse().find(day => day.status === 'observed')?.captured_at;
+    const fundingEnd = report?.funding_coverage?.end_at;
+    const fundingBehind = fundingEnd && latestCapture && Date.parse(fundingEnd) < Date.parse(latestCapture);
     const comparison = el('overview-comparison');
     const period = el('overview-comparison-period');
     comparison.replaceChildren();
@@ -1016,6 +1021,8 @@
       outcome(comparison, 'span', overviewPct(matched.benchmark_pct), matched.benchmark_pct);
       outcome(period, 'span', `${overviewDifference.format(Number(matched.difference_pp))} pp`, matched.difference_pp);
       add(period, 'span', ` · ${matched.intervals} matched intervals · provisional`);
+      if (matched.end_at) add(period, 'span', ` · through ${when(matched.end_at)}`);
+      if (fundingBehind) add(period, 'span', ' · newer capture awaiting funding evidence');
     }
     const drawdown = report?.drawdown;
     const drawdownValue = el('overview-drawdown');
@@ -1026,8 +1033,11 @@
     riskPeriod.textContent = drawdown ? 'Worst ' : 'Needs an eligible cash-flow-adjusted interval.';
     if (drawdown) {
       outcome(riskPeriod, 'span', overviewPct(drawdown.worst_pct), drawdown.worst_pct, true);
-      add(riskPeriod, 'span', ` · eligible through ${when(drawdown.as_of)}${drawdown.later_unavailable_intervals
-        ? ` · ${drawdown.later_unavailable_intervals} newer intervals unavailable` : ''}`);
+      add(riskPeriod, 'span', ` · eligible through ${when(drawdown.as_of)}`);
+      if (fundingBehind) add(riskPeriod, 'span', ' · newer capture awaiting funding evidence');
+      else if (drawdown.later_unavailable_intervals) {
+        add(riskPeriod, 'span', ` · ${drawdown.later_unavailable_intervals} newer intervals unavailable`);
+      }
     }
     try {
       renderOverviewChart();
@@ -1087,8 +1097,12 @@
 
   function resumeHistory() {
     if (!active || document.hidden || historyRequest || historyRetry !== null ||
-        (history && !historyFailures) || historyFailures > HISTORY_RETRY_DELAYS.length) return;
+        historyFailures > HISTORY_RETRY_DELAYS.length) return;
     const delay = nextHistoryRead - Date.now();
+    if (history && !historyFailures) {
+      if (delay <= 0 && (activeTab === 'axis-tab' || activeTab === 'history-tab')) void loadHistory();
+      return;
+    }
     if (delay > 0) {
       historyRetry = setTimeout(() => {
         historyRetry = null;
@@ -1137,7 +1151,7 @@
         return;
       }
       historyFailures = 0;
-      nextHistoryRead = 0;
+      nextHistoryRead = Date.now() + HISTORY_REFRESH_INTERVAL;
       renderHistory(data);
     } catch {
       if (historyRequest === request) historyUnavailable(true);
@@ -1845,6 +1859,7 @@
       renderCash(data);
       renderExposures(data);
       renderOverviewSnapshot(data);
+      resumeHistory();
       if (!el('risk-panel').hidden) renderRiskExposure(data);
       health(data.refresh_health);
     } catch (error) {
