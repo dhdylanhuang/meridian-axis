@@ -1,7 +1,7 @@
 //! Observed account returns. Broker marks and completed funding evidence are inputs.
 use crate::{currency, decimal, identity, instant, text, Error, Result};
 use bigdecimal::{BigDecimal, RoundingMode};
-use chrono::{DateTime, Datelike, FixedOffset, NaiveDate};
+use chrono::{DateTime, Datelike, FixedOffset, NaiveDate, Weekday};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
@@ -368,6 +368,53 @@ pub(crate) fn session_readiness(
     }))
 }
 
+fn observed_intervals(
+    days: &[Day],
+    marks: &[Option<Mark>],
+    covered: Option<(DateTime<FixedOffset>, DateTime<FixedOffset>)>,
+    events: &[CheckedEvent],
+) -> Vec<Interval> {
+    let mut intervals = Vec::with_capacity(days.len().saturating_sub(1));
+    let mut i = 0;
+    while i + 1 < days.len() {
+        let weekend = i + 3 < days.len()
+            && days[i].date.weekday() == Weekday::Fri
+            && days[i + 1..i + 3].iter().all(|day| day.status == "missing")
+            && [i, i + 3].into_iter().all(|index| {
+                marks[index].as_ref().is_some_and(|mark| {
+                    mark.time.date_naive() == days[index].date
+                })
+            });
+        let end = i + if weekend { 3 } else { 1 };
+        let mut row = Interval {
+            start_date: days[i].date,
+            end_date: days[end].date,
+            start_at: days[i].captured_at.clone(),
+            end_at: days[end].captured_at.clone(),
+            reason: Some("missing_valuation"),
+            return_pct: None,
+            external_flow_count: None,
+            net_external_flow: None,
+            growth: None,
+        };
+        if let (Some(start), Some(finish)) = (&marks[i], &marks[end]) {
+            match growth(start, finish, covered, events) {
+                Ok((factor, flow, count)) => {
+                    row.reason = None;
+                    row.return_pct = Some(pct(&factor));
+                    row.growth = Some(factor);
+                    row.external_flow_count = Some(count);
+                    row.net_external_flow = Some(text(&flow));
+                }
+                Err(reason) => row.reason = Some(reason),
+            }
+        }
+        intervals.push(row);
+        i = end;
+    }
+    intervals
+}
+
 pub fn calculate_json(input: &str) -> Result<String> {
     if input.len() > 640 * 1024 {
         return Err(Error("performance_input_limit"));
@@ -384,51 +431,22 @@ pub fn calculate_json(input: &str) -> Result<String> {
     }
     let (covered, events) = checked_funding(request.coverage.as_ref(), &request.events)?;
     let marks = request.days.iter().map(mark).collect::<Result<Vec<_>>>()?;
-    let chart_start = request.days.len() - 90;
-    let first_chart_date = request.days[chart_start].date;
-    let mut intervals = Vec::with_capacity(89);
-    for (i, days) in request.days.windows(2).enumerate() {
-        let mut row = Interval {
-            start_date: days[0].date,
-            end_date: days[1].date,
-            start_at: days[0].captured_at.clone(),
-            end_at: days[1].captured_at.clone(),
-            reason: Some("missing_valuation"),
-            return_pct: None,
-            external_flow_count: None,
-            net_external_flow: None,
-            growth: None,
-        };
-        if let (Some(start), Some(end)) = (&marks[i], &marks[i + 1]) {
-            match growth(start, end, covered, &events) {
-                Ok((factor, flow, count)) => {
-                    row.reason = None;
-                    row.return_pct = Some(pct(&factor));
-                    row.growth = Some(factor);
-                    row.external_flow_count = Some(count);
-                    row.net_external_flow = Some(text(&flow));
-                }
-                Err(reason) => row.reason = Some(reason),
-            }
-        }
-        intervals.push(row);
-    }
-    let chart_intervals = &intervals[chart_start..];
     if let Some(range) = request.risk_range {
-        let start = intervals
+        let start = request.days
             .iter()
-            .position(|row| row.start_date == range.start);
-        let end = intervals.iter().position(|row| row.end_date == range.end);
+            .position(|row| row.date == range.start);
+        let end = request.days.iter().position(|row| row.date == range.end);
         let (Some(first), Some(last)) = (start, end) else {
             return Err(Error("risk_range_invalid"));
         };
-        if first > last {
+        if first >= last {
             return Err(Error("risk_range_invalid"));
         }
-        let selected = &intervals[first..=last];
+        let days = &request.days[first..=last];
+        let selected = observed_intervals(days, &marks[first..=last], covered, &events);
         let mut metrics = risk::calculate(
-            selected,
-            &request.days[first..=last + 1],
+            &selected,
+            days,
             &range,
             risk::Evidence {
                 input: request.risk_daily.as_ref(),
@@ -450,11 +468,15 @@ pub fn calculate_json(input: &str) -> Result<String> {
         }
         return serde_json::to_string(&serde_json::json!({
             "method": "modified_dietz_observed_v1",
-            "drawdown": drawdown::calculate(selected),
+            "drawdown": drawdown::calculate(&selected),
             "metrics": metrics,
         }))
         .map_err(|_| Error("performance_output_invalid"));
     }
+    let chart_start = request.days.len() - 90;
+    let first_chart_date = request.days[chart_start].date;
+    let intervals = observed_intervals(&request.days, &marks, covered, &events);
+    let chart_intervals = &intervals[intervals.partition_point(|row| row.start_date < first_chart_date)..];
     let funding: Vec<_> = events
         .iter()
         .filter(|event| !event.internal() && event.time.date_naive() >= first_chart_date)

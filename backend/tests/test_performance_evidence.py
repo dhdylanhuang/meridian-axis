@@ -15,7 +15,13 @@ from test_sessions import engine as engine
 from meridian.app import create_app
 from meridian.application.performance_evidence import performance_input
 from meridian.application.snapshot_access import read_history
-from meridian.persistence.models import Account, AccountMember, ImportRun, SourceRecord
+from meridian.persistence.models import (
+    Account,
+    AccountMember,
+    BrokerSnapshot,
+    ImportRun,
+    SourceRecord,
+)
 from meridian.security.http import SESSION_COOKIE, SessionHttp
 from meridian.security.sessions import SessionService
 from meridian.security.supabase_auth import VerifiedIdentity
@@ -93,6 +99,63 @@ def test_funding_coverage_requires_completed_traversal_and_fences_at_first_page(
             "completed_at": (NOW - timedelta(minutes=1)).isoformat(),
         }
         assert [e["amount"] for e in request["events"]] == ["-3.123456789"]
+
+
+def test_performance_uses_the_latest_saved_mark_inside_funding_coverage(engine):
+    with Session(engine) as db, db.begin():
+        db.add(Account(id="shared-isa", environment="live"))
+        db.flush()
+        seed_history(db, "complete", complete=True)
+        for minutes, total, price in [(10, "110", "85"), (6, "112", "86"), (2, "120", "90")]:
+            at = NOW - timedelta(minutes=minutes)
+            run_id = f"snapshot-{minutes}"
+            db.add(
+                ImportRun(
+                    id=run_id,
+                    account_id="shared-isa",
+                    kind="trading212_refresh",
+                    status="succeeded",
+                    started_at=at,
+                    finished_at=at,
+                )
+            )
+            db.flush()
+            evidence = json.dumps(
+                dict(
+                    source="trading212",
+                    basis="broker_reported",
+                    currency="GBP",
+                    total_value=total,
+                    account_retrieval={"retrieval_completed_at": at.isoformat()},
+                    positions_retrieval={"retrieval_completed_at": at.isoformat()},
+                    positions=[
+                        dict(
+                            ticker="VUAGl_EQ",
+                            isin="IE00BFMXXD54",
+                            instrument_currency="GBP",
+                            current_price=price,
+                        )
+                    ],
+                )
+            )
+            db.add(
+                BrokerSnapshot(
+                    id=run_id,
+                    account_id="shared-isa",
+                    source_run_id=run_id,
+                    observed_at=at,
+                    created_at=at,
+                    snapshot_json=evidence,
+                    digest=hashlib.sha256(evidence.encode()).hexdigest(),
+                )
+            )
+    with Session(engine) as db:
+        history = read_history(db, "shared-isa", NOW, include_benchmark=True)
+        report_input = performance_input(db, history)
+        assert history["days"][-1]["total_value"] == "120"
+        assert report_input["days"][-1]["total_value"] == "112"
+        assert report_input["days"][-1]["vuag_mark"]["price_gbp"] == "86"
+        assert report_input["days"][-1]["captured_at"] == (NOW - timedelta(minutes=6)).isoformat()
 
 
 def test_history_performance_keeps_public_window_and_fails_soft(engine):
