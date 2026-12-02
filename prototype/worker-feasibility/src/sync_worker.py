@@ -18,6 +18,19 @@ class BrokerSyncDO(DurableObject):
         from urllib.parse import urlsplit
 
         path = urlsplit(request.url).path
+        if path == "/forecast-heartbeat" and request.method in {"POST", "GET"}:
+            from datetime import UTC, datetime
+
+            key = "forecast-last-check-in"
+            if request.method == "POST":
+                timestamp = datetime.now(UTC).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+                await self.ctx.storage.put(key, timestamp)
+            else:
+                value = await self.ctx.storage.get(key)
+                timestamp = value if isinstance(value, str) else None
+            return Response.json(
+                {"last_check_in": timestamp}, status=200, headers={"Cache-Control": "no-store"}
+            )
         if path == "/export-evidence" and request.method == "POST":
             return await self.export_evidence(request)
         if path == "/cutoff-holdings" and request.method == "POST":

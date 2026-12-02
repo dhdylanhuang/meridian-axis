@@ -458,3 +458,76 @@ test("Schema 2 keeps unknown holding weights, funding, risk and manual fields ex
   assert.equal(data.meridian_risk.reason, "meridian_unavailable");
   assert.ok(exportMarkdown(data).includes("GBP position mark missing."));
 });
+
+test("forecast machine check-in accepts only the configured bearer and empty body", async () => {
+  const state = setup();
+  const token = "A".repeat(43);
+  state.env.FORECAST_RUNNER_TOKEN = token;
+  const writes = [];
+  state.env.SYNC = { idFromName: name => name, get(name) {
+    assert.equal(name, "shared-isa");
+    return { fetch(r) { writes.push(r); return Response.json({ last_check_in: "2026-11-30T22:10:00.000Z" }); } };
+  }};
+  const path = ORIGIN + "/api/v1/forecast/check-in";
+  const send = (headers, body) => gateway.fetch(new Request(path, {method: "POST", headers, body}), state.env);
+  const bearer = {authorization: "Bearer " + token};
+  assert.equal((await send({})).status, 401);
+  assert.equal((await send({authorization: "Bearer " + "B".repeat(43)})).status, 401);
+  assert.equal((await send({...bearer, cookie: "synthetic"})).status, 403);
+  assert.equal((await send({...bearer, origin: ORIGIN})).status, 403);
+  assert.equal((await send(bearer, "{}")).status, 400);
+  const result = await send(bearer);
+  assert.equal(result.status, 200);
+  privateResponse(result);
+  assert.equal(writes.length, 1);
+  assert.equal(writes[0].method, "POST");
+  assert.equal(writes[0].headers.has("authorization"), false);
+  assert.equal(state.requests.length, 0);
+  delete state.env.FORECAST_RUNNER_TOKEN;
+  assert.equal((await send(bearer)).status, 503);
+  assert.equal(writes.length, 1);
+});
+
+test("forecast status verifies membership before reading the private heartbeat", async () => {
+  const state = setup();
+  let reads = 0;
+  state.env.SYNC = {idFromName: name => name, get: () => ({
+    fetch(r) {
+      assert.equal(r.method, "GET");
+      assert.equal(r.url, "https://sync.internal/forecast-heartbeat");
+      reads++;
+      return Response.json({last_check_in: null});
+    },
+  })};
+  const check = () => gateway.fetch(new Request(ORIGIN + "/api/v1/portfolio/forecast-status",
+    {headers: {cookie: "synthetic"}}), state.env);
+  const ok = await check();
+  assert.deepEqual(await ok.json(), {last_check_in: null, coverage: null});
+  privateResponse(ok);
+  assert.equal(state.requests[0].url, ORIGIN + "/api/v1/session/current");
+  assert.equal(state.requests[0].headers.get("cookie"), "synthetic");
+  for (const status of [401, 403, 503]) {
+    state.env.APP.get = () => ({fetch: () => new Response(null, {status})});
+    assert.equal((await check()).status, status);
+  }
+  assert.equal(reads, 1);
+});
+
+test("runner GET returns only its configured inputs after bearer validation", async () => {
+  const state = setup();
+  const token = "A".repeat(43);
+  state.env.FORECAST_RUNNER_TOKEN = token;
+  let reads = 0;
+  const planning = {forecastInputs: async () => { reads++; return {sessions: []}; }};
+  const read = auth => gateway.fetch(new Request(ORIGIN + "/api/v1/forecast/inputs",
+    {headers: {authorization: auth}}), state.env, undefined, planning);
+  assert.equal((await read("")).status, 401);
+  assert.equal(reads, 0);
+  const ok = await read("Bearer " + token);
+  assert.deepEqual(await ok.json(), {sessions: []});
+  privateResponse(ok);
+  assert.equal(reads, 1);
+  assert.equal(state.requests.length, 0);
+  planning.forecastInputs = async () => { throw new Error("fixture unavailable"); };
+  assert.equal((await read("Bearer " + token)).status, 503);
+});

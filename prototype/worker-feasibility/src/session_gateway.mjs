@@ -3,6 +3,9 @@ import { buildExport, exportMarkdown } from "./portfolio_export.mjs";
 // Application session transport. Provider/database secrets belong to the private owner.
 const ROUTES = new Map([
   ["/health", "GET"],
+  ["/api/v1/forecast/check-in", "POST"],
+  ["/api/v1/forecast/inputs", "GET"],
+  ["/api/v1/portfolio/forecast-status", "GET"],
   ["/api/v1/portfolio/snapshot", "GET"],
   ["/api/v1/portfolio/export", "GET"],
   ["/api/v1/portfolio/history", "GET"],
@@ -87,6 +90,25 @@ async function boundedBody(request, maximum) {
     if (!finished) void reader.cancel().catch(() => {});
     reader.releaseLock();
   }
+}
+
+async function runnerAuthorized(request, token) {
+  const supplied = /^Bearer ([A-Za-z0-9_-]{43})$/.exec(request.headers.get("authorization") ?? "");
+  if (!supplied) return false;
+  // Compare fixed-length digests so matching token prefixes cannot short-circuit verification.
+  const digest = value => crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
+  const [expected, actual] = await Promise.all([digest(token), digest(supplied[1])]);
+  const a = new Uint8Array(expected), b = new Uint8Array(actual);
+  let different = 0;
+  for (let i = 0; i < a.length; i++) different |= a[i] ^ b[i];
+  return different === 0;
+}
+
+async function forecastHeartbeat(env, method) {
+  const service = env.SYNC.get(env.SYNC.idFromName("shared-isa"));
+  const result = await service.fetch(new Request("https://sync.internal/forecast-heartbeat", {method}));
+  if (!result.ok) return failure("forecast_status_unavailable", 503);
+  return new Response(result.body, {status: result.status, headers: privateHeaders(result.headers)});
 }
 
 async function calculatePlan(app, origin, headers, body, calculate) {
@@ -212,6 +234,23 @@ export default {
       const method = ROUTES.get(url.pathname);
       if (!method) return failure("not_found", 404);
       if (request.method !== method) return failure("method_not_allowed", 405, { Allow: method });
+      if (url.pathname === "/api/v1/forecast/check-in" || url.pathname === "/api/v1/forecast/inputs") {
+        if (request.headers.has("origin") || request.headers.has("cookie")) {
+          return failure("runner_unauthorized", 403);
+        }
+        if (typeof env.FORECAST_RUNNER_TOKEN !== "string" || !NONCE.test(env.FORECAST_RUNNER_TOKEN)) {
+          return failure("runner_unconfigured", 503);
+        }
+        if (!await runnerAuthorized(request, env.FORECAST_RUNNER_TOKEN)) return failure("runner_unauthorized", 401);
+        await boundedBody(request, 0);
+        if (method === "POST") return await forecastHeartbeat(env, method);
+        try {
+          const inputs = await planning.forecastInputs();
+          return Response.json(inputs, {headers: privateHeaders()});
+        } catch {
+          return failure("forecast_inputs_unavailable", 503);
+        }
+      }
       // Workers combines duplicate headers. Exact comparisons/nonce syntax
       // reject merged Origin, Host, CSRF and login Content-Type values.
       const suppliedOrigin = request.headers.get("origin");
@@ -249,6 +288,20 @@ export default {
       });
       const id = env.APP.idFromName("meridian-session-application");
       const app = env.APP.get(id);
+      if (url.pathname === "/api/v1/portfolio/forecast-status") {
+        const session = await app.fetch(new Request(origin.origin + "/api/v1/session/current", {headers, redirect: "manual"}));
+        if (!session.ok) return failure("session_required", session.status >= 400 ? session.status : 503);
+        const heartbeat = await forecastHeartbeat(env, "GET");
+        if (!heartbeat.ok) return heartbeat;
+        const status = await heartbeat.json();
+        let coverage = null;
+        try {
+          coverage = await planning.forecastCoverage();
+        } catch {
+          // The server-received heartbeat remains valid when source evidence is unavailable.
+        }
+        return Response.json({...status, coverage}, {headers: privateHeaders()});
+      }
       if (selection) {
         const [, window, a, b, basis] = selection;
         return await calculateMeridian(app, origin, headers, {

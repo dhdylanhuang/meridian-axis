@@ -41,6 +41,27 @@ class SyncWorkerTests(unittest.IsolatedAsyncioTestCase):
 
         return SimpleNamespace(get=get, put=put, setAlarm=alarm or AsyncMock())
 
+    async def test_forecast_heartbeat_is_server_dated_and_persists(self):
+        from datetime import datetime
+
+        module = self.load_worker()
+        module.Response.json = lambda body, **options: SimpleNamespace(body=body, **options)
+        store = self.storage()
+        request = SimpleNamespace(method="GET", url="https://sync.internal/forecast-heartbeat")
+        async def call():
+            worker = module.BrokerSyncDO()
+            worker.ctx = SimpleNamespace(storage=store)
+            return (await worker.fetch(request)).body
+
+        self.assertEqual(await call(), {"last_check_in": None})
+        request.method = "POST"
+        result = await call()
+        timestamp = result["last_check_in"]
+        self.assertTrue(timestamp.endswith("Z"))
+        self.assertIsNotNone(datetime.fromisoformat(timestamp.replace("Z", "+00:00")).tzinfo)
+        request.method = "GET"
+        self.assertEqual(await call(), result)
+
     async def test_manual_signal_is_durable_and_does_not_wait_for_running_broker_work(
         self,
     ):

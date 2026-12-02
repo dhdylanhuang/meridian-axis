@@ -866,6 +866,7 @@ test('Meridian refreshes after the 22:02 cutoff even if the snapshot stays uncha
     },
   };
   let now = Date.parse('2026-11-23T22:01:00Z');
+  let checkIns = 0;
   class Clock extends Date { static now() { return now; } }
   let reads = 0;
   const window = {};
@@ -875,7 +876,11 @@ test('Meridian refreshes after the 22:02 cutoff even if the snapshot stays uncha
     window: 90, n: 0, scheduled: 0, isa: '1000', excluded: [],
   };
   const context = vm.createContext({ window, document, Date: Clock, AbortController,
-    fetch: async () => {
+    fetch: async path => {
+      if (path === '/api/v1/portfolio/forecast-status') {
+        checkIns++;
+        return {ok:true, json:async () => ({last_check_in: checkIns === 1 ? null : '2026-11-23T22:02:30Z', coverage: checkIns === 1 ? null : {scheduled_sessions:10, matched_sessions:9, latest_matched_session:'2026-11-23', matured_pairs:4}})};
+      }
       reads++;
       return { ok: true, json: async () => response };
     },
@@ -891,11 +896,14 @@ test('Meridian refreshes after the 22:02 cutoff even if the snapshot stays uncha
   tab.setSnapshot(saved);
   await settle();
   assert.equal(reads, 1);
+  assert.match(nodes.get('forecast-check-in').textContent, /Awaiting the first Mac check-in/);
   now = Date.parse('2026-11-23T22:03:00Z');
   tab.setSnapshot(saved);
   await settle();
   tab.setSnapshot(saved);
   await settle();
   assert.equal(reads, 2);
+  assert.match(nodes.get('forecast-check-in').textContent, /10:02pm 23 Nov 2026.*9 of 10 sessions matched.*1 missing.*4 completed five-session pairs/);
   tab.clear();
+  assert.equal(nodes.get('forecast-check-in').textContent, '');
 });

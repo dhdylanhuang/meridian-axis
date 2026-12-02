@@ -44,6 +44,61 @@
   const colours = ['#8db9df','#d4967b','#9ec4a0','#bca4df','#d3b777','#d895ad','#81bbb2'];
   let open = false, snapshot = null, report = null, pending = null;
   let checkedSlot = null;
+  const checkIn = el('forecast-check-in');
+  let checkInRequest = null, checkedAt = 0;
+  async function loadCheckIn() {
+    if (checkInRequest || Date.now() - checkedAt < 60_000) return;
+    const request = new AbortController();
+    checkInRequest = request;
+    checkedAt = Date.now();
+    if (!checkIn.textContent) checkIn.textContent = 'Checking Mac connection…';
+    try {
+      const response = await fetch('/api/v1/portfolio/forecast-status', {
+        credentials:'same-origin', cache:'no-store', redirect:'error', signal:request.signal,
+      });
+      if (request.signal.aborted) return;
+      if ([401, 403].includes(response.status)) {
+        checkIn.textContent = '';
+        window.dispatchEvent(new Event('meridian-session-ended'));
+        return;
+      }
+      if (!response.ok) throw new Error();
+      const payload = await response.json();
+      if (request.signal.aborted) return;
+      if (payload.last_check_in === null) {
+        checkIn.textContent = 'Awaiting the first Mac check-in.';
+      } else if (typeof payload.last_check_in === 'string' &&
+          Number.isFinite(Date.parse(payload.last_check_in))) {
+        checkIn.textContent = 'Last Mac check-in · ' + timestamp(payload.last_check_in) + ' London time';
+      } else {
+        throw new Error();
+      }
+      const coverage = payload.coverage;
+      if (coverage) {
+        const {scheduled_sessions: total, matched_sessions: matched, latest_matched_session: last,
+          matured_pairs: labels} = coverage;
+        if (![total, matched, labels].every(n => Number.isSafeInteger(n) && n >= 0) ||
+            matched > total || labels > matched ||
+            (matched > 0 && (typeof last !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(last)))) {
+          throw new Error();
+        }
+        checkIn.textContent += ` · ${matched} of ${total} sessions matched · ${total-matched} missing`;
+        if (last) checkIn.textContent += ' · Latest match ' + day(last);
+        checkIn.textContent += ` · ${labels} completed five-session pairs. Forecast training unavailable.`;
+      } else {
+        checkIn.textContent += ' Forecast input coverage unavailable.';
+      }
+    } catch {
+      if (!request.signal.aborted) checkIn.textContent = 'Mac check-in status unavailable.';
+    } finally {
+      if (checkInRequest === request) checkInRequest = null;
+    }
+  }
+  function resetCheckIn() {
+    checkInRequest?.abort();
+    checkInRequest = null; checkedAt = 0;
+    checkIn.textContent = '';
+  }
   function cutoffSlot() {
     const elapsed = Date.now() - (22 * 60 + 2) * 60_000;
     const day = new Date(elapsed).getUTCDay();
@@ -432,6 +487,7 @@
 
   window.meridianDiversification = {
     setSnapshot(data) {
+      if (open) void loadCheckIn();
       const changed = stamp(snapshot) !== stamp(data) || holdingsStamp(snapshot) !== holdingsStamp(data);
       snapshot = data;
       if (changed) report = null;
@@ -440,11 +496,14 @@
     setOpen(value) {
       if (value === open) return;
       open = value;
+      if (open) void loadCheckIn();
+      else resetCheckIn();
       if (open && !snapshot) status.textContent = 'Waiting for an approved GBP ISA snapshot.';
       if (open && (!report || checkedSlot !== cutoffSlot())) void load();
       if (!open) { pending?.abort(); pending = null; }
     },
     clear() {
+      resetCheckIn();
       pending?.abort(); pending = null;
       open = false; snapshot = null; report = null; checkedSlot = null;
       horizon = 90; cluster = -1; exclusionOpen = false; order = 'global';

@@ -1,4 +1,5 @@
 import gateway from './session_gateway.mjs';
+import { readForecastInputs, summarizeForecastInputs } from './forecast_inputs.mjs';
 import { portfolioChangesJSON, portfolioMeridianJSON, portfolioProjectionJSON, portfolioSectorRollupJSON, portfolioStressJSON, reconcileCashJSON } from './cash_reconciliation.mjs';
 export { CashReconciliation } from './cash_reconciliation_rpc.mjs';
 
@@ -6,6 +7,8 @@ export default {
   scheduled: gateway.scheduled,
   async fetch(request, env) {
     const response = await gateway.fetch(request, env, portfolioChangesJSON, {
+      forecastInputs: () => readForecastInputs(env),
+      forecastCoverage: async () => summarizeForecastInputs(await readForecastInputs(env)),
       exportConfig: env.AXIS_EXPORT_CONFIG,
       exportEvidence: async inputs => {
         const start = inputs.changes.start.account_captured_at;
