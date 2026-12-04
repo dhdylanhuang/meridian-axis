@@ -792,6 +792,44 @@ function findNode(root, predicate) {
     if (found) return found;
   }
 }
+
+test('Latest saved day pairs gains and losses with linked sector contributions', async () => {
+  const history = historyResult();
+  for (const point of history.days.slice(-2)) {
+    Object.assign(point,{status:'observed',total_value:'100',captured_at:point.date+'T12:30:00Z'});
+  }
+  const [start,end] = history.days.slice(-2).map(point => ({...point,positions_captured_at:point.captured_at}));
+  const requests = [];
+  const ui = setup(async url => {
+    requests.push(url);
+    if (url.endsWith('/history')) return Response.json(history);
+    const holding = (ticker, name, value_change) => ({ticker,status:'quantity_unchanged',value_change,
+      start:{name,present:true,value:'100',quantity:'1'},end:{name,present:true,quantity:'1'}});
+    return Response.json({
+      method:'observed_portfolio_changes_v1',start,end,
+      holdings:[holding('UP','Synthetic Industrials','30'),holding('DOWN','Synthetic Finance','-50')],
+      cash:[],allocations:[],
+      offsets:{gains_gbp:'30',losses_gbp:'-50',net_gbp:'-20',loss_offset_pct:'60',unchanged:0,
+        excluded:1,sector_coverage_pct:'75',
+        holdings:[{ticker:'UP',change_gbp:'30',change_pct:'30'},{ticker:'DOWN',change_gbp:'-50',change_pct:'-50'}],
+        sectors:[{label:'Industrials',change_gbp:'15',members:[{ticker:'UP',change_gbp:'15'}]}]},
+    });
+  });
+  ui.el('history-tab').listeners.click();
+  await new Promise(resolve=>setImmediate(resolve));
+  ui.el('changes-tab').listeners.click();
+  ui.el('changes-latest').listeners.click();
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.deepEqual(requests,['/api/v1/portfolio/history','/api/v1/portfolio/changes?start=2026-03-30&end=2026-03-31']);
+  const panel = findNode(ui.el('changes-results'), node => node.className === 'offsets-panel');
+  assert.match(content(panel), /Combined gains.*\+£30\.00.*Combined losses.*−£50\.00.*Net move.*−£20\.00/s);
+  assert.equal(findNode(panel,node => node.tag === 'progress').value,60);
+  const lanes = descendants(panel).filter(node=>node.className==='offsets-lane');
+  assert.deepEqual(lanes.map(lane=>lane.children[0].children[0].textContent),['Holdings up','Holdings down','Sectors up','Sectors down']);
+  findNode(lanes[2],node=>node.href==='#change-holding-0').listeners.click();
+  assert.equal(findNode(ui.el('changes-results'),node=>node.id==='change-holding-0').open,true);
+});
+
 const planningSnapshot = () => ({ ...snapshot(), total_value: '1000' });
 
 test('Projections tab accepts deposits, renders comparisons and shows allocation errors', async () => {

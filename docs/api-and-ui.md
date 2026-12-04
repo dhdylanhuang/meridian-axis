@@ -413,6 +413,12 @@ sector comparison uses the same broad categories as Exposures.
 The chart overview shows reported ISA values, holding counts by direction,
 the largest holding changes in GBP, and the largest sector weight changes in
 percentage points. Select a bar row to open its detailed evidence.
+Latest saved day compares the latest approved UTC date with the preceding
+saved date. Portfolio Offsets compares GBP moves on holdings with unchanged
+quantities and positive opening values. The gain and loss bars share one scale
+within each comparison, and the loss-offset ratio is capped at 100%. Sector
+contributions apply the opening saved look-through shares to the measured
+holding moves and report coverage by comparable opening value.
 
 ## AI portfolio export
 

@@ -5,6 +5,8 @@ use bigdecimal::BigDecimal;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
+mod offsets;
+
 const METHOD: &str = "observed_portfolio_changes_v1";
 
 #[derive(Deserialize)]
@@ -129,6 +131,7 @@ struct Report {
     cash: Vec<Change>,
     top_five: Option<Change>,
     allocations: Vec<AllocationChange>,
+    offsets: Option<offsets::Offsets>,
 }
 
 #[derive(Serialize)]
@@ -478,6 +481,8 @@ pub fn calculate_json(input: &str) -> Result<String> {
     }
     let start_denominator = a.denominator.as_ref().map(text);
     let end_denominator = b.denominator.as_ref().map(text);
+    let offsets =
+        observed.then(|| offsets::calculate(&holdings_changes, start.allocations.get("sectors")));
     let report = Report {
         method: METHOD,
         source: "trading212",
@@ -494,6 +499,7 @@ pub fn calculate_json(input: &str) -> Result<String> {
         cash,
         top_five,
         allocations,
+        offsets,
     };
     serde_json::to_string(&report).map_err(|_| Error("output_failed"))
 }

@@ -155,7 +155,10 @@
     <form id="changes-filter">
       <label for="changes-start">Start date (UTC)<input id="changes-start" type="date" required></label>
       <label for="changes-end">End date (UTC)<input id="changes-end" type="date" required></label>
-      <button id="changes-apply" type="submit">Compare dates</button>
+      <div class="changes-date-actions">
+        <button id="changes-latest" type="button">Latest saved day</button>
+        <button id="changes-apply" type="submit">Compare dates</button>
+      </div>
     </form>
   </header>
   <p id="changes-status" role="status"></p>

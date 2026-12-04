@@ -311,6 +311,13 @@ later work. The original code release supplied no daily evidence binding.
 
 ## Portfolio Changes sprint
 
+The Portfolio Offsets view is locally verified and pending release. Latest
+saved day compares the two most recent observed UTC dates. The paired holding
+and sector charts show reported GBP moves for comparable positions. Sector
+contributions use the saved opening allocation. Four targeted Rust tests,
+two UI tests and the WebAssembly compile check passed. Synthetic Chrome
+checks at 390 and 1440 CSS pixels verified the paired layout and evidence links.
+
 The visual redesign is live on gateway source `587c4d1`. It adds ISA values
 and holding counts at the top, plus linked charts for GBP holding changes and
 sector weight shifts. The focused Portfolio Changes UI test passed. Synthetic

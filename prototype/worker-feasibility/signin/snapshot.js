@@ -1213,12 +1213,15 @@
   function setChangesDates() {
     const start = el('changes-start'), end = el('changes-end');
     start.max = end.max = new Date().toISOString().slice(0, 10);
-    if (start.value || end.value || !history) return;
-    const recent = history.days.filter(day => day.status === 'observed').slice(-2);
+    if (start.value || end.value) return;
+    const recent = latestChangesDates();
     if (recent.length === 2) {
       start.value = recent[0].date;
       end.value = recent[1].date;
     }
+  }
+  function latestChangesDates() {
+    return (history?.days ?? []).filter(day => day.status === 'observed').slice(-2);
   }
   const signed = (value, currency) => value != null && compare(value, '0') > 0
     ? '+' + decimal(value, currency) : decimal(value, currency);
@@ -1322,6 +1325,108 @@
         ? 'No non-zero sector weight changes were available.' : 'Both snapshots need comparable sector data.'});
   }
 
+  function renderOffsets(parent, data, links) {
+    const report = data.offsets;
+    if (!report) return;
+    const panel = add(parent, 'section');
+    panel.className = 'offsets-panel';
+    panel.setAttribute('aria-labelledby', 'offsets-heading');
+    const header = add(panel, 'header');
+    add(header, 'h3', 'Portfolio offsets').id = 'offsets-heading';
+    add(header, 'p', `${when(data.start.positions_captured_at)} → ${when(data.end.positions_captured_at)} · observed GBP movements`);
+    const eligible = report.holdings.length + report.unchanged;
+    if (!eligible) {
+      add(panel, 'p', 'This period has no comparable holdings with unchanged quantities.');
+      return;
+    }
+
+    const money = value => compactLabel(value, {currency:'GBP', direction:'signed', fixed:true});
+    const balance = add(panel, 'div');
+    balance.className = 'offsets-balance';
+    for (const [label, value] of [['Combined gains', report.gains_gbp], ['Combined losses', report.losses_gbp], ['Net move', report.net_gbp]]) {
+      const card = add(balance, 'div');
+      add(card, 'small', label);
+      outcome(card, 'strong', money(value), value).title = signed(value, 'GBP');
+    }
+    if (report.loss_offset_pct != null) {
+      const meter = add(panel, 'div');
+      meter.className = 'offsets-coverage';
+      add(meter, 'span', 'Losses offset by gains');
+      const ratio = compactLabel(report.loss_offset_pct, {unit:'%'});
+      add(meter, 'strong', ratio);
+      const track = add(meter, 'progress');
+      track.max = 100;
+      track.value = Number(report.loss_offset_pct);
+      track.setAttribute('aria-label', 'Losses offset by gains');
+    }
+    add(panel, 'p', `${eligible} comparable holdings · ${report.unchanged} flat · ${report.excluded} excluded. Quantities match at both captures. Observed GBP moves can include FX.`).className = 'offsets-note';
+
+    function lanes(rows, positiveLabel, negativeLabel, drawRow) {
+      const grid = add(panel, 'div');
+      grid.className = 'offsets-lanes';
+      const max = Math.max(1e-128, ...rows.map(row => Math.abs(Number(row.change_gbp))));
+      const gains = rows.filter(row => compare(row.change_gbp, '0') > 0);
+      const losses = rows.filter(row => compare(row.change_gbp, '0') < 0).reverse();
+      for (const [label, tone, side] of [[positiveLabel, 'gain', gains], [negativeLabel, 'loss', losses]]) {
+        const lane = add(grid, 'section');
+        lane.className = 'offsets-lane';
+        lane.setAttribute('data-tone', tone);
+        const title = add(lane, 'div');
+        title.className = 'offsets-lane-title';
+        add(title, 'h4', label);
+        add(title, 'span', String(side.length));
+        if (!side.length) add(lane, 'p', 'No moves in this direction.');
+        function addRows(parent, entries) {
+          const list = add(parent, 'ul');
+          for (const row of entries) {
+            const item = add(list, 'li');
+            drawRow(item, row);
+            const track = add(item, 'div');
+            track.className = 'offsets-bar';
+            track.setAttribute('aria-hidden', 'true');
+            add(track, 'span').style.setProperty('--offset-width', `${Math.abs(Number(row.change_gbp)) / max * 100}%`);
+          }
+        }
+        if (side.length) addRows(lane, side.slice(0, 6));
+        if (side.length > 6) {
+          const more = add(lane, 'details');
+          add(more, 'summary', `Show ${side.length - 6} more`);
+          addRows(more, side.slice(6));
+        }
+      }
+    }
+    lanes(report.holdings, 'Holdings up', 'Holdings down', (item, move) => {
+      const target = links.get(move.ticker);
+      const link = add(item, 'a');
+      link.className = 'offsets-row';
+      linkChangeEvidence(link, target);
+      add(link, 'span', target.summary.textContent).title = target.summary.textContent;
+      add(link, 'strong', money(move.change_gbp)).title = signed(move.change_gbp, 'GBP');
+      add(link, 'small', `${move.ticker} · ${compactLabel(move.change_pct, {unit:'%', direction:'signed'})}`);
+    });
+
+    add(panel, 'h4', 'Sector offsets').className = 'offsets-sector-title';
+    if (report.sector_coverage_pct == null) {
+      add(panel, 'p', 'No saved opening sector allocation is available for these holdings.');
+      return;
+    }
+    add(panel, 'p', `Estimated GBP contribution using opening sector weights · ${compactLabel(report.sector_coverage_pct, {unit:'%'})} of comparable opening holding value mapped to equity sectors.`).className = 'offsets-note';
+    lanes(report.sectors, 'Sectors up', 'Sectors down', (item, sector) => {
+      const disclosure = add(item, 'details');
+      const row = add(disclosure, 'summary');
+      row.className = 'offsets-row';
+      add(row, 'span', sector.label);
+      add(row, 'strong', money(sector.change_gbp)).title = signed(sector.change_gbp, 'GBP');
+      const members = add(disclosure, 'ul');
+      members.className = 'offsets-members';
+      for (const member of sector.members) {
+        const entry = add(members, 'li');
+        linkChangeEvidence(add(entry, 'a', member.ticker), links.get(member.ticker));
+        add(entry, 'span', money(member.change_gbp)).title = signed(member.change_gbp, 'GBP');
+      }
+    });
+  }
+
   function renderChanges(data) {
     const section = el('changes-results');
     section.replaceChildren();
@@ -1349,6 +1454,7 @@
     }
     if (data.start.status !== 'observed' || data.end.status !== 'observed') return;
 
+    const offsets = add(section, 'div');
     const visuals = add(section, 'div');
     const sectorLinks = new Map();
     add(section, 'h3', 'Holding value changes');
@@ -1435,6 +1541,7 @@
       else if (allocation.buckets.length) weightChanges(title, allocation.buckets, allocation.dimension === 'sectors');
       else add(section, 'p', 'No observed allocation buckets in this view.');
     }
+    renderOffsets(offsets, data, links);
     renderChangeCharts(visuals, data, links, sectorLinks);
   }
 
@@ -1446,6 +1553,7 @@
     el('changes-results').replaceChildren();
     status.textContent = 'Loading saved endpoints…';
     el('changes-apply').disabled = true;
+    el('changes-latest').disabled = true;
     try {
       const response = await fetch(`/api/v1/portfolio/changes?start=${start}&end=${end}`,
         {credentials:'same-origin', cache:'no-store', redirect:'error', signal:request.signal});
@@ -1469,6 +1577,7 @@
       if (changesRequest === request) {
         changesRequest = null;
         el('changes-apply').disabled = false;
+        el('changes-latest').disabled = false;
       }
     }
   }
@@ -1706,6 +1815,7 @@
     el('changes-status').textContent = '';
     el('changes-start').value = ''; el('changes-end').value = '';
     el('changes-apply').disabled = false;
+    el('changes-latest').disabled = false;
     riskRequest?.abort(); riskRequest = null; riskLoaded = false;
     el('risk-results').replaceChildren();
     el('risk-exposures').replaceChildren();
@@ -1959,6 +2069,16 @@
       return;
     }
     void loadChanges(start, end);
+  });
+  el('changes-latest').addEventListener('click', () => {
+    const recent = latestChangesDates();
+    if (recent.length < 2) {
+      el('changes-status').textContent = 'Two saved dates are needed. Reload History if the dates have not loaded.';
+      return;
+    }
+    el('changes-start').value = recent[0].date;
+    el('changes-end').value = recent[1].date;
+    void loadChanges(recent[0].date, recent[1].date);
   });
   el('risk-filter').addEventListener('submit', event => {
     event.preventDefault();

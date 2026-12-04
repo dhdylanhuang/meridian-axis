@@ -20,6 +20,36 @@ fn sector(value: &str) -> Value {
 }
 
 #[test]
+fn offsets_exclude_trades_and_use_the_opening_sector_mix() {
+    let opening = json!({
+        "classified":{"value":"150"}, "observed":{"value":"300"},
+        "buckets":[
+            {"label":"ICB · Technology","value":"50","members":{"UP":{"value":"50"}}},
+            {"label":"Baillie Gifford · Healthcare","value":"100","members":{"DOWN":{"value":"100"}}}
+        ]
+    });
+    let result: Value = serde_json::from_str(&calculate_json(&json!({
+        "start":snapshot("2026-12-03",vec![position("UP","1","100"),position("DOWN","1","100"),position("TRADE","1","100")],opening),
+        "end":snapshot("2026-12-04",vec![position("UP","1","130"),position("DOWN","1","50"),position("TRADE","2","200")],sector("0"))
+    }).to_string()).unwrap()).unwrap();
+    let offsets = &result["offsets"];
+    assert_eq!(offsets["gains_gbp"], "30");
+    assert_eq!(offsets["losses_gbp"], "-50");
+    assert_eq!(offsets["net_gbp"], "-20");
+    assert_eq!(offsets["loss_offset_pct"], "60");
+    assert_eq!(offsets["excluded"], 1);
+    assert_eq!(offsets["sector_coverage_pct"], "75");
+    assert_eq!(offsets["holdings"].as_array().unwrap().len(), 2);
+    assert_eq!(
+        offsets["sectors"],
+        json!([
+            {"label":"Information Technology","change_gbp":"15","members":[{"ticker":"UP","change_gbp":"15"}]},
+            {"label":"Health Care","change_gbp":"-50","members":[{"ticker":"DOWN","change_gbp":"-50"}]}
+        ])
+    );
+}
+
+#[test]
 fn ranks_signed_changes_and_links_saved_contributions() {
     let report: Value = serde_json::from_str(&calculate_json(&json!({
         "start": snapshot("2026-11-19", vec![position("A_EQ","2","200.0001"),position("B_EQ","1","100")], sector("200.0001")),
