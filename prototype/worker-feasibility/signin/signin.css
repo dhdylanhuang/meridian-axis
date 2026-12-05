@@ -493,8 +493,21 @@ details p { margin-block: 6px; }
 .meridian-coverage > :nth-child(2) { border-color:var(--surface-highlight); background:var(--surface-feature) }
 .meridian-coverage dt { color:var(--muted); font-size:11px }
 .meridian-coverage dd { margin:4px 0 0; font-size:clamp(15px,2vw,21px); font-weight:630; letter-spacing:-.025em; overflow-wrap:anywhere }
-#forecast-check-in { margin:0 0 12px; padding:9px 12px; border:1px solid var(--surface-edge); border-radius:var(--radius-control); background:var(--surface-detail); color:var(--muted); font-size:12px }
-#forecast-check-in:empty { display:none }
+#meridian-panel > h2 { margin:16px 0 8px; font-size:clamp(16px,2vw,20px); letter-spacing:-.025em }
+#forecast-run { margin-bottom:10px }
+#forecast-check-in, #forecast-run-state, #forecast-training-readiness, #forecast-results {
+  margin:0 0 12px;
+  padding:9px 12px;
+  border:1px solid var(--surface-edge);
+  border-radius:var(--radius-control);
+  background:var(--surface-detail);
+  color:var(--muted);
+  font-size:12px;
+}
+#forecast-check-in:empty, #forecast-run-state:empty, #forecast-training-readiness:empty, #forecast-results:empty { display:none }
+#forecast-results { background:var(--surface-chart); padding:13px }
+#forecast-results h3 { color:var(--text); margin-bottom:4px }
+#forecast-results p + h3 { margin-top:10px }
 .meridian-exclusions { margin:0 0 14px; font-size:12px; padding-block:9px }
 .meridian-exclusions summary { color:#96dccb }
 .meridian-exclusions ul { margin:7px 0; padding-left:18px }
