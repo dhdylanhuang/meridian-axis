@@ -674,10 +674,11 @@ test('Risk applies a dated range and clears private drawdown on sign-out',async(
        holding_correlation: custom ? {state:'available',holdings_as_of:end+'T16:00:00Z',
          included_holdings:2,universe_holdings:2,included_weight_pct:'70',universe_weight_pct:'70',
          n:60,minimum_daily:60,start_date:start,end_date:end,pair_count:1,
-         pairs:[{first:'AAA',second:'BBB',correlation:'0.9'}],excluded:[],
+         pairs:[{first:'AAA',second:'BBB',correlation:'0.934567'}],excluded:[],
        } : {state:'awaiting_approved_holding_series'},
        measures:[
-         {key:'volatility',n:0,value:null,reason:'need_portfolio'}]},
+         {key:'volatility',n:0,value:null,reason:'need_portfolio'},
+         {key:'var95',n:60,value:'0.001234',value_gbp:'12.343434'}]},
      drawdown:{start_at:start+'T18:00:00+00:00',as_of:end+'T18:00:00+00:00',
        intervals:1,current_pct:custom?'12':'5',worst_pct:'12',current_peak_at:start+'T18:00:00+00:00'},
    })};
@@ -697,16 +698,22 @@ test('Risk applies a dated range and clears private drawdown on sign-out',async(
  assert.ok(riskText.includes('12%'));
  assert.ok(riskText.includes('Worst observed interval return'));
  assert.ok(riskText.includes('Annualised volatility'));
- assert.ok(riskText.includes('£123.456789'));
+ assert.ok(riskText.includes('£123.46'));
+ assert.ok(!riskText.includes('£123.456789'));
  assert.ok(riskText.includes('Missed window'));
  assert.ok(riskText.includes('1.25% · Provisional'));
- assert.ok(riskText.includes('+£20.123456 · 1 flow'));
+ assert.ok(riskText.includes('+£20.12 · 1 flow'));
  assert.ok(riskText.includes('−£5.12 · 2 flows'));
  assert.ok(riskText.includes('£0 · 0 flows'));
  assert.ok(riskText.includes('Missing scheduled capture'));
  assert.ok(riskText.includes('10:00pm 23 Nov 2026'));
  assert.ok(riskText.includes('AAA and BBB'));
- assert.ok(riskText.includes('0.952381%'));
+ assert.ok(riskText.includes('0.95%'));
+ assert.ok(riskText.includes('0.952381%')); // Exact number in the session evidence.
+ for (const [display, exact] of [['£123.46','£123.456789'], ['0.93','0.934567'],
+   ['<0.01%','0.001234%'], ['£12.34','£12.343434']]) {
+   assert.equal(findNode(ui.el('risk-results'),node => node.textContent === display)?.title,exact);
+ }
  assert.ok(riskText.includes('£100 · 1 event'));
  assert.ok(riskText.includes('Needs more approved portfolio returns'));
  ui.view.clear();
