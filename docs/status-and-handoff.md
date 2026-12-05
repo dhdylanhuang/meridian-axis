@@ -59,6 +59,17 @@ versions above refer to the application source. The documentation revision is
 tracked separately in Git history.
 
 
+## Dashboard styling · 5 December 2026
+
+Gateway `60ad1eb` extends the Portfolio Changes style across all ten tabs,
+including The Meridian's coverage cards, heatmap, rolling correlation,
+beta attribution and forecast panels. The CSS-only release used the live
+beta-attribution baseline. Browser checks at 390 and 1440 CSS pixels covered
+all ten tabs and exercised The Meridian's heatmap, sector ordering and rolling
+correlation slider with synthetic data. The hosted release matched all eight
+assets and verified WebAssembly readiness, access controls, bindings and the
+existing schedule.
+
 ## Observed performance continuity · 1 December 2026
 
 A read-only audit found approved snapshots through Friday 27 November, a
