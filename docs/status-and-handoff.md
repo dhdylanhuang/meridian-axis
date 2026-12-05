@@ -70,6 +70,17 @@ correlation slider with synthetic data. The hosted release matched all eight
 assets and verified WebAssembly readiness, access controls, bindings and the
 existing schedule.
 
+## Risk display precision · 5 December 2026
+
+Gateway `290968c` displays Risk metrics with up to two decimal places.
+Small nonzero values retain a signed threshold and rounded values show their
+full precision on hover. Approved session evidence retains its source precision.
+
+Three targeted UI checks passed with
+`node --test --test-name-pattern='Risk applies a dated|History exposes funding|Portfolio Changes identifies' prototype/worker-feasibility/tests/test_snapshot_ui.mjs`.
+The hosted release matched all eight assets and verified WebAssembly
+readiness and protected routes.
+
 ## Observed performance continuity · 1 December 2026
 
 A read-only audit found approved snapshots through Friday 27 November, a
