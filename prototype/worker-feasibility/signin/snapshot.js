@@ -479,6 +479,13 @@
       }
     }
   }
+  function riskValue(parent, tag, value, options = {}) {
+    const {currency, unit = '', direction = false, suffix = '', fallback = 'Unavailable'} = options;
+    const node = add(parent, tag, value == null ? fallback : compactLabel(value, options) + suffix);
+    if (direction) setOutcomeTone(node, value, direction === 'loss');
+    if (value != null) node.title = (direction === 'signed' ? signed(value, currency) : decimal(value, currency)) + unit + suffix;
+    return node;
+  }
   function renderDrawdown(section, drawdown) {
     add(section, 'h3', 'Portfolio drawdown');
     if (!drawdown) {
@@ -487,9 +494,9 @@
     }
     const list = add(section, 'dl');
     add(list, 'dt', 'Drawdown at latest eligible capture');
-    outcome(list, 'dd', percent(drawdown.current_pct), drawdown.current_pct, true);
+    riskValue(list, 'dd', drawdown.current_pct, {unit:'%', direction:'loss'});
     add(list, 'dt', 'Worst drawdown in this stretch');
-    outcome(list, 'dd', percent(drawdown.worst_pct), drawdown.worst_pct, true);
+    riskValue(list, 'dd', drawdown.worst_pct, {unit:'%', direction:'loss'});
     add(section, 'p', `Flow-adjusted stretch · ${when(drawdown.start_at)} to ${when(drawdown.as_of)} · ${drawdown.intervals} eligible intervals. Latest running peak captured ${when(drawdown.current_peak_at)}.`);
     if (drawdown.worst_peak_at && drawdown.worst_trough_at) {
       add(section, 'p', `Worst decline · peak ${when(drawdown.worst_peak_at)} · trough ${when(drawdown.worst_trough_at)}.`);
@@ -527,9 +534,9 @@
       add(row, 'td', label);
       add(row, 'td', stretch ? periodRange(stretch) : 'Unavailable');
       add(row, 'td', String(stretch?.sessions ?? 0));
-      outcome(row, 'td', percent(stretch?.portfolio_pct), stretch?.portfolio_pct);
-      outcome(row, 'td', percent(stretch?.vuag_pct), stretch?.vuag_pct);
-      outcome(row, 'td', stretch?.spread_pp == null ? 'Unavailable' : signed(stretch.spread_pp) + ' pp', stretch?.spread_pp);
+      riskValue(row, 'td', stretch?.portfolio_pct, {unit:'%', direction:true});
+      riskValue(row, 'td', stretch?.vuag_pct, {unit:'%', direction:true});
+      riskValue(row, 'td', stretch?.spread_pp, {unit:' pp', direction:'signed'});
     }
     if (!performance.rows.length) return;
     const details = add(section, 'details');
@@ -559,14 +566,18 @@
       add(section, 'p', 'Needs approved GBP total-return marks for the held listings.');
       return;
     }
-    add(section, 'p', `Holdings as of ${when(report.holdings_as_of)} · ${report.included_holdings} of ${report.universe_holdings} holdings · ${percent(report.included_weight_pct)} of ISA value included out of ${percent(report.universe_weight_pct)} submitted, excluding cash.`);
+    const coverage = add(section, 'p', `Holdings as of ${when(report.holdings_as_of)} · ${report.included_holdings} of ${report.universe_holdings} holdings · `);
+    riskValue(coverage, 'span', report.included_weight_pct, {unit:'%'});
+    add(coverage, 'span', ' of ISA value included out of ');
+    riskValue(coverage, 'span', report.universe_weight_pct, {unit:'%'});
+    add(coverage, 'span', ' submitted, excluding cash.');
     add(section, 'p', `${report.n} common return intervals${report.start_date ? ` · ${periodRange(report)} UTC` : ''} · minimum ${report.minimum_daily}. Pearson correlation uses the same GBP log-return dates for every pair.`);
     if (report.state === 'available') {
       const rows = exposureTable(section, ['Holding pair', 'Correlation'], 'Highest holding correlations');
       for (const pair of report.pairs) {
         const row = add(rows, 'tr');
         add(row, 'td', `${pair.first} and ${pair.second}`);
-        add(row, 'td', decimal(pair.correlation));
+        riskValue(row, 'td', pair.correlation);
       }
       add(section, 'p', `Showing the ${report.pairs.length} highest correlations of ${report.pair_count} pairs.`);
     } else add(section, 'p', report.state === 'needs_two_holdings'
@@ -579,7 +590,7 @@
       for (const item of report.excluded) {
         const row = add(rows, 'tr');
         add(row, 'td', item.ticker);
-        add(row, 'td', percent(item.weight_pct));
+        riskValue(row, 'td', item.weight_pct, {unit:'%'});
         add(row, 'td', String(item.n));
         add(row, 'td', item.reason === 'insufficient_returns' ? 'Insufficient returns'
           : item.reason === 'constant_on_common_sample' ? 'Constant on common dates' : 'Constant returns');
@@ -605,7 +616,7 @@
     const latest = returns?.latest;
     if (latest) {
       const stretch = add(section, 'p', `Latest uninterrupted stretch · ${periodRange(latest)} UTC · `);
-      outcome(stretch, 'span', percent(latest.portfolio_pct), latest.portfolio_pct);
+      riskValue(stretch, 'span', latest.portfolio_pct, {unit:'%', direction:true});
       add(stretch, 'span', ` · ${latest.sessions} returns.`);
     }
     if (report.calendar_reviewed_through) {
@@ -631,17 +642,17 @@
       const row = add(rows, 'tr');
       timeCell(row, item.target_at);
       timeCell(row, item.captured_at, '—');
-      add(row, 'td', decimal(item.total_value_gbp, 'GBP'));
+      riskValue(row, 'td', item.total_value_gbp, {currency:'GBP'});
       add(row, 'td', states[item.status]);
       add(row, 'td', funding[item.funding_coverage] || '—');
       const interval = intervals.get(item.date);
       const net = interval?.net_external_flow_gbp;
       const count = interval?.external_flow_count;
-      add(row, 'td', net == null ? '—'
-        : `${signed(net, 'GBP')} · ${count} ${count === 1 ? 'flow' : 'flows'}`);
-      outcome(row, 'td', interval?.return_pct != null
-        ? `${percent(interval.return_pct)} · ${interval.approved ? 'Approved' : 'Provisional'}`
-        : (interval ? reasons[interval.reason] ?? 'Unavailable' : '—'), interval?.return_pct);
+      riskValue(row, 'td', net, {currency:'GBP', direction:'signed', fallback:'—',
+        suffix:` · ${count} ${count === 1 ? 'flow' : 'flows'}`});
+      riskValue(row, 'td', interval?.return_pct, {unit:'%', direction:true,
+        suffix:` · ${interval?.approved ? 'Approved' : 'Provisional'}`,
+        fallback:interval ? reasons[interval.reason] ?? 'Unavailable' : '—'});
     }
     if (returns?.approved_risk) {
       const risk = returns.approved_risk;
@@ -661,8 +672,8 @@
     add(list, 'dt', 'Intervals with a loss');
     add(list, 'dd', observed.eligible ? `${observed.loss_intervals} of ${observed.eligible}` : 'Unavailable');
     add(list, 'dt', 'Worst observed interval return');
-    outcome(list, 'dd', observed.worst ? percent(observed.worst.return_pct) : observed.eligible ? 'No loss' : 'Unavailable',
-      observed.worst?.return_pct);
+    riskValue(list, 'dd', observed.worst?.return_pct, {unit:'%', direction:true,
+      fallback:observed.eligible ? 'No loss' : 'Unavailable'});
     if (observed.worst) {
       add(section, 'p', `Worst interval · ${when(observed.worst.start_at)} to ${when(observed.worst.end_at)}.`);
     }
@@ -702,9 +713,11 @@
       if (!metric) continue;
       const row = add(rows,'tr');
       add(row,'td',label);
-      const estimate = metric.value == null ? 'Unavailable' : decimal(metric.value) + unit;
-      const cell = add(row,'td',metric.value_gbp == null ? estimate : `${estimate} · ${decimal(metric.value_gbp,'GBP')}`);
-      if (key === 'jensen_alpha') setOutcomeTone(cell, metric.value);
+      const cell = riskValue(row, 'td', metric.value, {unit, direction:key === 'jensen_alpha'});
+      if (metric.value_gbp != null) {
+        add(cell, 'span', ' · ');
+        riskValue(cell, 'span', metric.value_gbp, {currency:'GBP'});
+      }
       add(row,'td',String(metric.n));
       const tail = metric.tail_n == null ? '' : `${metric.tail_n} tail observations${metric.tail_n < 5 ? ' · thin coverage' : ''}`;
       add(row,'td',[riskReasons[metric.reason],tail].filter(Boolean).join(' · ') || '—');
@@ -726,16 +739,16 @@
       const title = measure.top === 1 ? 'Largest position' : `Top ${measure.top} positions`;
       const holding = ticker ? data.positions?.find(position => position.ticker === ticker) : null;
       add(list,'dt',title + (ticker ? ` · ${holding?.name || ticker}` : '') + ' · % of portfolio');
-      add(list,'dd',percent(measure.portfolio_pct));
+      riskValue(list, 'dd', measure.portfolio_pct, {unit:'%'});
     }
     for (const [label, value] of [
       ['Holdings HHI · securities only',report.holdings_hhi], ['Effective number of holdings',report.effective_holdings],
     ]) {
       add(list,'dt',label);
-      add(list,'dd',value == null ? 'Unavailable' : decimal(value));
+      riskValue(list, 'dd', value);
     }
     add(list,'dt','Available cash · % of portfolio');
-    add(list,'dd',percent(report.cash_component_pct?.availableToTrade));
+    riskValue(list, 'dd', report.cash_component_pct?.availableToTrade, {unit:'%'});
     if (report.missing_values) add(section,'p',`${report.missing_values} holdings lack usable GBP values.`);
     const link = add(section, 'button', 'View sector, country and currency exposures');
     link.type = 'button';
