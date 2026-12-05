@@ -2,6 +2,18 @@
 
 Reviewed **28 November 2026**. This file is the authoritative implementation snapshot. Dated delivery evidence and superseded instructions are retained in [historical checkpoints](status-history.md).
 
+## Risk display precision · 5 December 2026
+
+Gateway `290968c` displays Risk metrics with up to two decimal places.
+Small nonzero values retain a signed threshold and rounded values show their
+full precision on hover. Approved session evidence retains its source precision.
+
+Three targeted UI checks passed with
+`node --test --test-name-pattern='Risk applies a dated|History exposes funding|Portfolio Changes identifies' prototype/worker-feasibility/tests/test_snapshot_ui.mjs`.
+The hosted release matched all eight assets and verified WebAssembly
+readiness and protected routes.
+
+
 ## Mobile home screen · 27 November 2026
 
 Gateway fix `5511cc4` loads ISA vs VUAG and Portfolio Drawdown directly from
