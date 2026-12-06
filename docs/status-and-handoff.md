@@ -2,6 +2,21 @@
 
 Reviewed **28 November 2026**. This file is the authoritative implementation snapshot. Dated delivery evidence and superseded instructions are retained in [historical checkpoints](status-history.md).
 
+## Meridian cluster and matrix layout · 6 December 2026
+
+Gateway `c969dbb` adds cluster cards with holding counts and ticker previews,
+and clearer ticker labels, cell contrast and sector markers in the matrix.
+Show values keeps both axes visible while scrolling and gives rows 44-pixel
+touch targets on phones. The compact full-width heatmap, historical series
+and rolling history were carried forward from the active gateway release.
+
+Chrome checks on the release bundle used 24 synthetic holdings at 1440, 390
+and 320 CSS pixels. They covered both matrix modes, pinned axes, contained
+scrolling, cluster highlights and member expansion, sector ordering, and
+keyboard navigation to pair history. Live verification matched all eight
+assets and checked WebAssembly readiness, authentication on protected routes,
+and the existing bindings and schedule.
+
 ## Mobile home screen · 27 November 2026
 
 Gateway fix `5511cc4` loads ISA vs VUAG and Portfolio Drawdown directly from
