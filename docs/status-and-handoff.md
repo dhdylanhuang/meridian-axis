@@ -4,6 +4,10 @@ Reviewed **28 November 2026**. This file is the authoritative implementation sna
 
 ## Meridian cluster and matrix layout · 6 December 2026
 
+On 6 December the owner requested a rollback. The prior full-width Meridian
+heatmap gateway was restored. Verification matched all eight restored assets
+and checked WebAssembly readiness, protected routes, and the gateway schedule.
+
 Gateway `c969dbb` adds cluster cards with holding counts and ticker previews,
 and clearer ticker labels, cell contrast and sector markers in the matrix.
 Show values keeps both axes visible while scrolling and gives rows 44-pixel
