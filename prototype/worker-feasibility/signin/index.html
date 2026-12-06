@@ -181,6 +181,14 @@
   <header class="page-heading"><div><h1 id="meridian-heading">The Meridian</h1><p>Today’s holdings at frozen weights</p></div></header>
   <div class="meridian-toolbar"><div id="meridian-window" class="segmented" role="group" aria-label="Daily window in sessions"></div><p id="meridian-status" role="status"></p></div>
   <div id="meridian-result"></div>
+  <details class="meridian-panel meridian-disclosure meridian-forecast">
+    <summary>Five-session relative forecast</summary>
+    <button type="button" id="forecast-run" disabled>Run forecast check</button>
+    <p id="forecast-run-state" role="status"></p>
+    <p id="forecast-check-in" role="status"></p>
+    <div id="forecast-results" aria-live="polite"></div>
+    <p id="forecast-training-readiness" role="status"></p>
+  </details>
 </section>
 <section id="projections-panel" class="exposures" aria-labelledby="projections-heading" hidden>
   <h2 id="projections-heading">Projections</h2>

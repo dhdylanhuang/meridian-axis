@@ -483,7 +483,6 @@ details p { margin-block: 6px; }
 #meridian-panel button { font:inherit; cursor:pointer }
 #meridian-panel .segmented button { width:auto; min-height:29px; padding:4px 9px; margin:0; background:var(--surface-card); color:var(--muted); border:1px solid var(--surface-edge); border-radius:var(--radius-control); font-size:11px }
 #meridian-panel .segmented button[aria-pressed=true] { background:var(--surface-feature); color:var(--accent); border-color:var(--surface-highlight) }
-.meridian-grid { display:grid; grid-template-columns:minmax(0,1.2fr) minmax(0,1fr); gap:14px }
 .meridian-panel,.meridian-exclusions { min-width:0; background:var(--surface-chart); border:1px solid var(--surface-edge); border-radius:var(--radius-card); padding:clamp(12px,2vw,20px) }
 .meridian-panel h2 { margin:0 0 5px; font-size:clamp(16px,2vw,20px); letter-spacing:-.025em }
 .meridian-panel p { margin:5px 0 12px; font-size:12px; color:var(--muted) }
@@ -493,7 +492,6 @@ details p { margin-block: 6px; }
 .meridian-coverage > :nth-child(2) { border-color:var(--surface-highlight); background:var(--surface-feature) }
 .meridian-coverage dt { color:var(--muted); font-size:11px }
 .meridian-coverage dd { margin:4px 0 0; font-size:clamp(15px,2vw,21px); font-weight:630; letter-spacing:-.025em; overflow-wrap:anywhere }
-#meridian-panel > h2 { margin:16px 0 8px; font-size:clamp(16px,2vw,20px); letter-spacing:-.025em }
 #forecast-run { margin-bottom:10px }
 #forecast-check-in, #forecast-run-state, #forecast-training-readiness, #forecast-results {
   margin:0 0 12px;
@@ -511,12 +509,45 @@ details p { margin-block: 6px; }
 .meridian-exclusions { margin:0 0 14px; font-size:12px; padding-block:9px }
 .meridian-exclusions summary { color:#96dccb }
 .meridian-exclusions ul { margin:7px 0; padding-left:18px }
-.meridian-panel .meridian-swipe { display:none }
-.meridian-heat-wrap { overflow:auto; max-height:530px; padding:6px; border:1px solid var(--surface-edge); border-radius:var(--radius-control); background:var(--inset) }
-.meridian-heat { display:grid; grid-template-columns:24px minmax(106px,1.9fr) repeat(var(--holdings),minmax(41px,1fr)); align-items:stretch; gap:2px; font-size:10px; width:max-content; min-width:100%; color:#b4c4d1 }
-.meridian-heat .meridian-row { padding:5px 6px; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; border-left:3px solid var(--sector); background:#22303d }
-.meridian-col { text-align:center; padding:0 3px 3px; border-bottom:2px solid var(--sector); white-space:nowrap }
-#meridian-panel .meridian-cell { width:auto; min-height:26px; margin:0; display:grid; place-items:center; border:1px solid transparent; border-radius:2px; padding:1px 3px; font:600 10px ui-monospace,monospace }
+.meridian-matrix-panel { width:100%; }
+.meridian-pair-readout { display:flex; align-items:baseline; flex-wrap:wrap; gap:6px 14px; margin-top:7px }
+.meridian-pair-readout a { color:var(--accent); font-size:12px }
+.meridian-heat-wrap { overflow:auto; max-height:72dvh; border:1px solid var(--surface-edge); border-radius:var(--radius-control); background:var(--inset) }
+.meridian-heat {
+  --label-width:clamp(96px, 14vw, 170px);
+  display:grid;
+  grid-template-columns:22px var(--label-width) repeat(var(--holdings), minmax(7px, 1fr));
+  grid-template-rows:auto repeat(var(--holdings), clamp(8px, calc((66dvh - 58px) / var(--holdings)), 17px));
+  gap:1px;
+  min-width:calc(22px + var(--label-width) + 8px * var(--holdings));
+  color:#b4c4d1;
+}
+.meridian-heat-values {
+  grid-template-columns:22px var(--label-width) repeat(var(--holdings), minmax(48px, 1fr));
+  grid-template-rows:auto repeat(var(--holdings), 30px);
+  min-width:calc(22px + var(--label-width) + 49px * var(--holdings));
+}
+.meridian-axis-heading,.meridian-axis-corner,.meridian-col { position:sticky; top:0; z-index:2; background:var(--surface-card) }
+.meridian-axis-corner { left:0; z-index:4 }
+.meridian-axis-heading { left:23px; z-index:4; align-content:end; padding:4px 6px; font-size:11px }
+.meridian-heat .meridian-row {
+  position:sticky; left:23px; z-index:1; padding:0 5px; align-content:center;
+  overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:9px;
+  border-left:3px solid var(--sector); background:#22303d;
+}
+.meridian-col {
+  display:flex; align-items:center; justify-content:end; padding:3px 0;
+  writing-mode:vertical-rl; transform:none; font:9px ui-monospace,monospace;
+  border-bottom:2px solid var(--sector); white-space:nowrap;
+}
+.meridian-heat-values .meridian-col { justify-content:center; writing-mode:horizontal-tb; padding:4px }
+#meridian-panel .meridian-cell {
+  width:auto; min-width:0; min-height:0; margin:0; display:grid; place-items:center;
+  scroll-margin:56px 0 0 calc(23px + var(--label-width)); padding:0;
+  border:1px solid transparent; border-radius:1px; font:600 0 ui-monospace,monospace;
+}
+#meridian-panel .meridian-heat-values .meridian-cell { font-size:11px }
+#meridian-panel .meridian-cell:focus-visible { outline:2px solid white; outline-offset:-1px; z-index:1 }
 #meridian-panel .meridian-cell[aria-pressed=true] { box-shadow:inset 0 0 0 2px #d9fff2 }
 #meridian-panel .meridian-cluster-cell { border-color:#a3e8d979 }
 #meridian-panel .meridian-branch { position:relative; border:1px solid #617b84; border-right:0; width:auto; min-height:0; margin:0 3px 0 0; padding:0; border-radius:3px; background:#263340; color:#b2c3cf; font-size:10px }
@@ -550,25 +581,28 @@ details p { margin-block: 6px; }
 .meridian-history .gap { fill:#504236; opacity:.6 }
 .meridian-history .dot { fill:#ccffec }
 .meridian-history .hit { fill:transparent; cursor:crosshair }
-#meridian-result > .meridian-panel:not(.meridian-history) { margin-top:14px }
-#meridian-result > .meridian-panel:not(.meridian-history) > div:has(table) {
+.meridian-disclosure,.meridian-capital-panel { margin-top:14px }
+.meridian-disclosure > summary { cursor:pointer; font-weight:640 }
+.meridian-disclosure[open] > summary { margin-bottom:12px }
+.meridian-beta-summary { margin-left:9px; color:var(--muted); font-size:12px; font-weight:450 }
+.meridian-beta-content > div:has(table) {
+  max-height:min(52dvh,440px);
   border:1px solid var(--surface-edge);
   border-radius:var(--radius-control);
 }
-#meridian-result > .meridian-panel:not(.meridian-history) tbody th { background:var(--surface-detail); text-align:left }
-#meridian-result > .meridian-panel:not(.meridian-history) > svg {
+.meridian-beta-content thead th { position:sticky; top:0; background:var(--surface-card) }
+.meridian-beta-content tbody th { background:var(--surface-detail); text-align:left }
+.meridian-beta-content > svg {
   display:block;
   border:1px solid var(--surface-edge);
   border-radius:var(--radius-control);
   background:var(--inset);
   color:var(--accent);
 }
+.meridian-matrix-panel + .meridian-history + .meridian-exclusions { margin:14px 0 0 }
 .meridian-point { padding:10px; background:var(--surface-card); border:1px solid var(--surface-edge); border-radius:var(--radius-control) }
 .meridian-point input { width:100%; min-height:28px; padding:0; accent-color:#93dfcb }
 .meridian-point dl { gap:5px 8px; grid-template-columns:minmax(0,1fr) minmax(0,1fr); font-size:11px }
-@media(max-width:1050px) {
-  .meridian-grid { grid-template-columns:minmax(0,1fr) }
-}
 @media(max-width:650px) {
   .meridian-coverage { grid-template-columns:repeat(2,minmax(0,1fr)); gap:7px }
   .meridian-coverage > div { padding:9px }
@@ -801,10 +835,10 @@ details p { margin-block: 6px; }
   .mobile-compare tbody tr { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 10px; }
   .mobile-compare tbody td:first-child { grid-column: 1 / -1; }
 
-  .meridian-panel .meridian-swipe { display: block; margin-bottom: 5px; }
-  .meridian-heat-wrap { max-height: min(54dvh, 430px); }
-  .meridian-heat .meridian-row { position: sticky; left: 0; z-index: 1; align-content: center; }
-  #meridian-panel .meridian-cell { min-height: 44px; min-width: 44px; }
+  .meridian-heat-wrap { max-height: 64dvh }
+  .meridian-heat { --label-width:96px }
+  .meridian-heat-values { grid-template-rows:auto repeat(var(--holdings), 44px) }
+  .meridian-beta-summary { display:block; margin:5px 0 0 14px }
   .meridian-comparison-row { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
   .meridian-comparison-row > :first-child { grid-column: 1 / -1; overflow-wrap: anywhere; }
 }
