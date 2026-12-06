@@ -18,6 +18,18 @@ class BrokerSyncDO(DurableObject):
         from urllib.parse import urlsplit
 
         path = urlsplit(request.url).path
+        if (path, request.method) in {
+            ("/forecast-heartbeat", "GET"), ("/forecast-heartbeat", "POST"),
+            ("/forecast-pending", "GET"), ("/forecast-inputs-read", "POST"),
+            ("/forecast-run", "POST"),
+        }:
+            receipt = None
+            if path == "/forecast-heartbeat" and request.method == "POST":
+                import json
+                body = await request.text()
+                if body:
+                    receipt = json.loads(body)
+            return await self.forecast_state(path, request.method, receipt)
         if path == "/export-evidence" and request.method == "POST":
             return await self.export_evidence(request)
         if path == "/cutoff-holdings" and request.method == "POST":
@@ -139,6 +151,39 @@ class BrokerSyncDO(DurableObject):
             status=503 if result["status"] == "unavailable" else 200,
             headers={"Cache-Control": "no-store"},
         )
+
+    async def forecast_state(self, path, method, receipt):
+        import json
+        from datetime import UTC, datetime
+
+        # Store the receipt and queue state together so restart cannot expose a
+        # completed request with an old heartbeat, or lose a newly queued one.
+        async with _SIGNAL_LOCK:
+            key = "forecast-run-state"
+            raw = await self.ctx.storage.get(key)
+            if isinstance(raw, str):
+                state = json.loads(raw)
+            else:
+                legacy = await self.ctx.storage.get("forecast-last-check-in")
+                state = {"last_check_in": legacy if isinstance(legacy, str) else None, "queue": "idle"}
+
+            previous = state.copy()
+            if path == "/forecast-run" and state["queue"] == "idle":
+                state["queue"] = "queued"
+            elif path == "/forecast-inputs-read" and state["queue"] == "queued":
+                state["queue"] = "read"
+            elif path == "/forecast-heartbeat" and method == "POST":
+                state["readiness"] = receipt
+                state["last_check_in"] = datetime.now(UTC).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+                if state["queue"] == "read":
+                    state["queue"] = "idle"
+            if state != previous:
+                await self.ctx.storage.put(key, json.dumps(state))
+            result = {"pending": state["queue"] != "idle"}
+            if path == "/forecast-heartbeat":
+                result["last_check_in"] = state["last_check_in"]
+                result["readiness"] = state.get("readiness")
+            return Response.json(result, status=200, headers={"Cache-Control": "no-store"})
 
     async def export_evidence(self, request):
         import json

@@ -8,6 +8,7 @@ from sqlalchemy import LargeBinary, cast, func, select
 from sqlalchemy.orm import Session
 
 from meridian.adapters.broker_evidence import identifier, instant, number
+from meridian.application.snapshot_access import read_history
 from meridian.persistence.models import ImportRun, SourceRecord
 from meridian.persistence.types import decimal_text
 
@@ -112,9 +113,28 @@ def performance_input(db, history):
             end_at=first_started.isoformat(),
             completed_at=run.finished_at.isoformat(),
         )
+        # The newest raw observation can be ahead of the completed funding
+        # window. Use the latest approved mark already covered on the cutoff
+        # date. The public History observations keep their original captures.
+        for index, day in enumerate(history["days"]):
+            if (
+                day["date"] == first_started.date().isoformat()
+                and day["status"] == "observed"
+                and instant(day["captured_at"]) > first_started
+            ):
+                earlier = read_history(
+                    db, "shared-isa", first_started, day_count=1, include_benchmark=True
+                )["days"][0]
+                if (
+                    earlier["status"] == "observed"
+                    and instant(earlier["captured_at"]).date() == first_started.date()
+                ):
+                    request["days"] = history["days"].copy()
+                    request["days"][index] = earlier
+                break
     # The first account capture can precede its saved UTC date by a day.
     opening = next(
-        (instant(day["captured_at"]) for day in history["days"] if day["status"] == "observed"),
+        (instant(day["captured_at"]) for day in request["days"] if day["status"] == "observed"),
         start,
     )
     request["events"] = [

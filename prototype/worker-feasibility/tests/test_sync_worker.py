@@ -41,6 +41,62 @@ class SyncWorkerTests(unittest.IsolatedAsyncioTestCase):
 
         return SimpleNamespace(get=get, put=put, setAlarm=alarm or AsyncMock())
 
+    async def test_forecast_heartbeat_is_server_dated_and_persists(self):
+        from datetime import datetime
+
+        module = self.load_worker()
+        module.Response.json = lambda body, **options: SimpleNamespace(body=body, **options)
+        store = self.storage()
+        request = SimpleNamespace(method="GET", url="https://sync.internal/forecast-heartbeat", text=AsyncMock(return_value=""))
+        async def call():
+            worker = module.BrokerSyncDO()
+            worker.ctx = SimpleNamespace(storage=store)
+            return (await worker.fetch(request)).body
+
+        self.assertEqual(await call(), {"last_check_in": None, "pending": False, "readiness": None})
+        request.method = "POST"
+        result = await call()
+        timestamp = result["last_check_in"]
+        self.assertTrue(timestamp.endswith("Z"))
+        self.assertIsNotNone(datetime.fromisoformat(timestamp.replace("Z", "+00:00")).tzinfo)
+        request.method = "GET"
+        self.assertEqual(await call(), result)
+        import json
+        receipt = dict(as_of=None, eligible=0, wins=0, warmup=0, missing_features=0, missing_endpoint=0, pending=0)
+        request.method = "POST"
+        request.text.return_value = json.dumps(receipt)
+        self.assertEqual((await call())["readiness"], receipt)
+        request.method = "GET"
+        self.assertEqual((await call())["readiness"], receipt)
+        request.method = "POST"
+        request.text.return_value = ""
+        self.assertIsNone((await call())["readiness"])
+        request.method = "GET"
+        self.assertIsNone((await call())["readiness"])
+
+    async def test_forecast_queue_coalesces_and_requires_input_receipt(self):
+        module = self.load_worker()
+        module.Response.json = lambda body, **options: SimpleNamespace(body=body, **options)
+        storage = self.storage(state={"forecast-last-check-in": "2026-12-01T22:05:00.000Z"})
+
+        async def call(path, method="POST"):
+            worker = module.BrokerSyncDO()
+            worker.ctx = SimpleNamespace(storage=storage)
+            request = SimpleNamespace(url="https://sync.internal/forecast-" + path, method=method, text=AsyncMock(return_value=""))
+            return (await worker.fetch(request)).body
+
+        initial = await call("heartbeat", "GET")
+        self.assertEqual(initial, {"last_check_in": "2026-12-01T22:05:00.000Z", "pending": False, "readiness": None})
+        await call("inputs-read")
+        self.assertEqual(await call("run"), {"pending": True})
+        self.assertTrue((await call("heartbeat"))["pending"])
+        await call("run")
+        self.assertEqual(await call("pending", "GET"), {"pending": True})
+        await call("inputs-read")
+        await call("run")
+        self.assertFalse((await call("heartbeat"))["pending"])
+        self.assertEqual(await call("pending", "GET"), {"pending": False})
+
     async def test_manual_signal_is_durable_and_does_not_wait_for_running_broker_work(
         self,
     ):

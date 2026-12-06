@@ -50,6 +50,7 @@ struct Match<'a> {
 struct MatchedStretch {
     start_date: NaiveDate,
     end_date: NaiveDate,
+    end_at: Option<String>,
     intervals: usize,
     portfolio_pct: String,
     benchmark_pct: String,
@@ -75,6 +76,7 @@ fn latest_stretch(rows: &[Match]) -> Option<MatchedStretch> {
     Some(MatchedStretch {
         start_date: rows[first].start_date,
         end_date: rows[last].end_date,
+        end_at: rows[last].portfolio_end_at.clone(),
         intervals: last - first + 1,
         portfolio_pct: pct(&portfolio),
         benchmark_pct: pct(&benchmark),

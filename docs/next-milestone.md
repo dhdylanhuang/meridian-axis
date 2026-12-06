@@ -1,5 +1,13 @@
 # Next delivery and closeout
 
+## Meridian price review and market exposure
+
+Updated **5 December 2026**. The forecast workflow is deployed. Automated price review applies to both legs of the broker-price forecast. The comparison uses retained GBP holding marks and corporate-action evidence. The focused replay excludes a documented split and a missing observation while preserving an ordinary price move. Verify the first prospective issue and its five-session outcome when sufficient comparable history exists. [Runner contract](mac-forecast-check-in.md#shadow-forecasts)
+
+**Portfolio beta attribution.** The Meridian computes rolling VUAG beta and signed holding contributions in Rust. Monitor reviewed coverage while observations accumulate. The first published estimate needs 60 shared returns and a varying benchmark. [Calculation and coverage](correlation.md#portfolio-beta-attribution)
+
+## Earlier dashboard roadmap
+
 Reviewed **22 November 2026**. Read the [handoff](status-and-handoff.md) first for
 the deployed revisions, checks already run and open evidence gates.
 

@@ -44,6 +44,188 @@
   const colours = ['#8db9df','#d4967b','#9ec4a0','#bca4df','#d3b777','#d895ad','#81bbb2'];
   let open = false, snapshot = null, report = null, pending = null;
   let checkedSlot = null;
+  const checkIn = el('forecast-check-in');
+  const training = el('forecast-training-readiness');
+  const forecasts = el('forecast-results');
+  function showForecasts(report) {
+    forecasts.replaceChildren();
+    if (!report) return;
+    const percent = n => (n*100).toFixed(1) + '%';
+    const reasons = {insufficient_history:'Too few eligible training examples', one_outcome_class:'Training history has only one outcome',
+      price_review_pending:'Too few comparable prices after review', missed_issue_window:'Issue window closed',
+      missing_feature_window:'Recent price history is incomplete', fit_failed:'Model fit did not converge'};
+    for (const [label, item] of [['Portfolio shadow forecast',report.live],['Latest settled portfolio forecast',report.settled],
+                                 ['Historical replay · archived US closing prices',report.replay]]) {
+      if (!item) continue;
+      const title = document.createElement('h3'), line = document.createElement('p');
+      title.textContent = label;
+      const pair = item.pair.split(' / ');
+      const result = item.reason ? 'Abstained. ' + reasons[item.reason] :
+        'Probability ' + pair[0] + ' outperforms ' + pair[1] + ': ' + percent(item.probability) +
+        '. Historical baseline ' + percent(item.baseline) + '. Fit ' + day(item.fit) + ' on ' + item.n + ' examples.';
+      line.textContent = pair.join(' / ') + ' · Issue session ' + day(item.issue) + ' · ' + result +
+        (item.end ? ' Five sessions later (' + day(item.end) + '): ' + pair[0] +
+          (item.outcome ? ' outperformed.' : ' did not outperform.') : '');
+      forecasts.append(title,line);
+    }
+    if (report.review) {
+      const {sessions,eligible,exceptions} = report.review;
+      const details = document.createElement('details'), summary = document.createElement('summary');
+      summary.textContent = 'Broker price review · ' + (sessions-exceptions.length) + ' of ' + sessions +
+        ' sessions passed · ' + eligible + ' eligible training examples';
+      details.append(summary);
+      const names = report.live.pair.split(' / ');
+      const reason = {missing:'missing qualifying mark', listing:'listing identity changed', split:'documented split',
+        action:'corporate action needs review', quantity:'holding quantity changed', move:'price moved 20% or more',
+        unverified:'event evidence unavailable', manual:'outside manually reviewed span'};
+      for (const [date,...codes] of exceptions) {
+        const line = document.createElement('p');
+        line.textContent = day(date) + ' · ' + codes.flatMap((c,i) => c === 'ok' ? [] : [names[i] + ': ' + reason[c]]).join(' · ');
+        details.append(line);
+      }
+      forecasts.append(details);
+    }
+  }
+  function showReadiness(data) {
+    showForecasts(data?.forecast);
+    if (!data) {
+      training.textContent = 'Awaiting a training-readiness report from the Mac.';
+      return;
+    }
+    const {as_of: asOf, eligible, wins, warmup, missing_features: gaps,
+      missing_endpoint: missing, pending} = data;
+    if (![eligible,wins,warmup,gaps,missing,pending].every(n => Number.isSafeInteger(n) && n >= 0)
+        || wins > eligible || eligible + warmup + gaps + missing > 252 || pending > 5
+        || (asOf !== null && (typeof asOf !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(asOf)))) {
+      training.textContent = 'Mac training-readiness report unavailable.';
+      return;
+    }
+    const result = eligible < 60 ? `${60-eligible} more eligible examples needed to reach 60.`
+      : (wins === 0 || wins === eligible) ? 'Both outperformance and non-outperformance examples are required.'
+      : 'Sample count and both outcome classes qualify for a training trial.';
+    const end = asOf === null ? '' : ' through ' + day(asOf);
+    training.textContent = `Before price review${end} · ${eligible} eligible · ${wins} outperformances. ${result} ` +
+      `Starts awaiting maturity: ${pending}. Short feature history: ${warmup}. Feature gaps: ${gaps}. Missing endpoints: ${missing}.`;
+  }
+  const runButton = el('forecast-run'), runState = el('forecast-run-state');
+  let checkInRequest = null, checkedAt = 0, runRequest = null, pollTimer = null;
+  let queued = false;
+  function setQueued(value) {
+    queued = value;
+    runState.textContent = value ? 'Queued. Allow up to 10 minutes for the Mac to pick up this forecast run while logged in and awake.' : '';
+    runButton.disabled = value || !!runRequest;
+  }
+  function schedulePoll() {
+    if (pollTimer !== null) clearTimeout(pollTimer);
+    pollTimer = null;
+    if (open && queued) {
+      pollTimer = setTimeout(() => {
+        pollTimer = null;
+        if (document.hidden) schedulePoll();
+        else void loadCheckIn(true);
+      }, 60_000);
+    }
+  }
+  async function loadCheckIn(force = false) {
+    if (checkInRequest || runRequest || (!force && Date.now() - checkedAt < 60_000)) return;
+    const request = new AbortController();
+    checkInRequest = request;
+    checkedAt = Date.now();
+    if (!checkIn.textContent) checkIn.textContent = 'Checking Mac connection…';
+    try {
+      const response = await fetch('/api/v1/portfolio/forecast-status', {
+        credentials:'same-origin', cache:'no-store', redirect:'error', signal:request.signal,
+      });
+      if (request.signal.aborted) return;
+      if ([401, 403].includes(response.status)) {
+        training.textContent = ''; forecasts.replaceChildren();
+        checkIn.textContent = '';
+        window.dispatchEvent(new Event('meridian-session-ended'));
+        return;
+      }
+      if (!response.ok) throw new Error();
+      const payload = await response.json();
+      if (request.signal.aborted) return;
+      if (payload.last_check_in === null) {
+        checkIn.textContent = 'Awaiting the first Mac check-in.';
+      } else if (typeof payload.last_check_in === 'string' &&
+          Number.isFinite(Date.parse(payload.last_check_in))) {
+        checkIn.textContent = 'Last Mac check-in · ' + timestamp(payload.last_check_in) + ' London time';
+      } else {
+        throw new Error();
+      }
+      if (typeof payload.pending !== 'boolean') throw new Error();
+      setQueued(payload.pending);
+      const coverage = payload.coverage;
+      if (coverage) {
+        const {scheduled_sessions: total, matched_sessions: matched, latest_matched_session: last,
+          matured_pairs: labels} = coverage;
+        if (![total, matched, labels].every(n => Number.isSafeInteger(n) && n >= 0) ||
+            matched > total || labels > matched ||
+            (matched > 0 && (typeof last !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(last)))) {
+          throw new Error();
+        }
+        checkIn.textContent += ` · ${matched} of ${total} sessions matched · ${total-matched} missing`;
+        if (last) checkIn.textContent += ' · Latest match ' + day(last);
+        checkIn.textContent += ` · ${labels} completed five-session pairs.`;
+      } else {
+        checkIn.textContent += ' Forecast input coverage unavailable.';
+      }
+      showReadiness(payload.readiness);
+    } catch {
+      if (!request.signal.aborted) {
+        checkIn.textContent = 'Mac check-in status unavailable.';
+        training.textContent = ''; forecasts.replaceChildren();
+      }
+    } finally {
+      if (checkInRequest === request) {
+        checkInRequest = null;
+        schedulePoll();
+      }
+    }
+  }
+  runButton.addEventListener('click', async () => {
+    if (!open || runButton.disabled || runRequest) return;
+    const request = new AbortController();
+    runRequest = request;
+    runButton.disabled = true;
+    runState.textContent = 'Requesting a forecast run…';
+    checkInRequest?.abort(); checkInRequest = null;
+    try {
+      const matches = document.cookie.split(';').map(c => c.trim())
+        .filter(c => c.startsWith('__Host-meridian_csrf='));
+      const csrf = matches.length === 1 ? matches[0].slice('__Host-meridian_csrf='.length) : '';
+      const response = await fetch('/api/v1/portfolio/forecast-run', {
+        method:'POST', credentials:'same-origin', cache:'no-store', redirect:'error',
+        headers:{'X-CSRF-Token':csrf}, signal:request.signal,
+      });
+      if (request.signal.aborted) return;
+      if ([401,403].includes(response.status)) {
+        window.dispatchEvent(new Event('meridian-session-ended'));
+        return;
+      }
+      if (!response.ok) throw new Error();
+      setQueued(true);
+    } catch {
+      if (!request.signal.aborted) runState.textContent = 'Coverage check request failed. Try again.';
+    } finally {
+      if (runRequest === request) {
+        runRequest = null;
+        runButton.disabled = queued;
+        schedulePoll();
+      }
+    }
+  });
+  function resetCheckIn() {
+    runRequest?.abort(); runRequest = null;
+    if (pollTimer !== null) clearTimeout(pollTimer);
+    pollTimer = null;
+    setQueued(false);
+    runButton.disabled = true;
+    checkInRequest?.abort();
+    checkInRequest = null; checkedAt = 0;
+    checkIn.textContent = ''; training.textContent = ''; forecasts.replaceChildren();
+  }
   function cutoffSlot() {
     const elapsed = Date.now() - (22 * 60 + 2) * 60_000;
     const day = new Date(elapsed).getUTCDay();
@@ -148,6 +330,7 @@
       const scheduled = report.latest_scheduled_date ? ` · Latest scheduled slot ${day(report.latest_scheduled_date)}` : '';
       add(result, 'p', `Trading 212 · 22:00 UTC capture window · GBP price returns${scheduled}. Quote age and corporate-action adjustments are unverified.`, 'meridian-basis');
     }
+    betaAttribution();
     exclusions(result);
     const grid = add(result, 'div', null, 'meridian-grid');
     matrixPanel = add(grid, 'section', null, 'meridian-panel');
@@ -156,6 +339,47 @@
     matrix();
     capital();
     history();
+  }
+
+  function betaAttribution() {
+    const panel = add(result, 'section', null, 'meridian-panel');
+    add(panel, 'h2', 'Portfolio beta attribution');
+    const a = report.beta_attribution;
+    if (!a) { add(panel,'p','Benchmark evidence unavailable.'); return; }
+    const weight = n => n == null ? '—' : pct(100*n);
+    add(panel,'p','VUAG · GBP broker price returns · trailing ' + a.window + ' scheduled intervals' +
+      (a.start && a.end ? ' · ' + day(a.start) + ' – ' + day(a.end) : ''));
+    add(panel,'p',a.beta == null ? 'Awaiting a shared sample of 60 returns with benchmark variation.' :
+      'Covered contribution to ISA beta: ' + coeff(a.beta) + ' · ' + a.common + ' shared returns · ' +
+      day(a.sample_start) + ' – ' + day(a.sample_end));
+    add(panel,'p',weight(a.covered_weight) + ' of ISA attributed · ' + a.matched_benchmark + ' usable VUAG returns. Weights use the current ISA value, including cash.');
+    const wrap = add(panel,'div'); wrap.style.overflowX = 'auto';
+    const table = add(wrap,'table');
+    const header = add(add(table,'thead'),'tr');
+    for (const label of ['Holding','ISA weight','Matched returns','Beta','Contribution','Coverage']) add(header,'th',label).scope='col';
+    const body = add(table,'tbody');
+    for (const h of [...a.holdings].sort((x,y) => Math.abs(y.contribution || 0)-Math.abs(x.contribution || 0) || (y.weight || 0)-(x.weight || 0))) {
+      const row = add(body,'tr'); add(row,'th',h.name).scope='row';
+      for (const cell of [weight(h.weight),h.matched,h.beta == null ? '—' : coeff(h.beta),
+        h.contribution == null ? '—' : coeff(h.contribution), h.reason || 'Included']) add(row,'td',cell);
+    }
+    const observed = a.history.filter(p => p.beta != null);
+    if (observed.length > 1) {
+      const low = Math.min(0,...observed.map(p=>p.beta)), high = Math.max(1,...observed.map(p=>p.beta));
+      const svg = document.createElementNS('http://www.w3.org/2000/svg','svg');
+      svg.setAttribute('viewBox','0 0 500 85'); svg.setAttribute('role','img');
+      svg.setAttribute('aria-label','Rolling covered beta from ' + day(observed[0].date) + ' to ' + day(observed.at(-1).date));
+      svg.style.cssText='width:100%;max-height:130px';
+      let path='', start=true;
+      a.history.forEach((p,i) => {
+        if (p.beta == null) { start=true; return; }
+        path += (start?'M':'L') + (2+496*i/(a.history.length-1)) + ' ' + (82-79*(p.beta-low)/(high-low)) + ' '; start=false;
+      });
+      const line=document.createElementNS(svg.namespaceURI,'path');line.setAttribute('d',path);
+      line.setAttribute('fill','none');line.setAttribute('stroke','currentColor');line.setAttribute('stroke-width','2');
+      svg.append(line); add(panel,'h3','Rolling beta at current weights');panel.append(svg);
+      add(panel,'p',day(observed[0].date) + ' – ' + day(observed.at(-1).date) + ' · Scale ' + coeff(low) + ' to ' + coeff(high));
+    }
   }
 
   function matrix() {
@@ -432,6 +656,7 @@
 
   window.meridianDiversification = {
     setSnapshot(data) {
+      if (open) void loadCheckIn();
       const changed = stamp(snapshot) !== stamp(data) || holdingsStamp(snapshot) !== holdingsStamp(data);
       snapshot = data;
       if (changed) report = null;
@@ -440,11 +665,14 @@
     setOpen(value) {
       if (value === open) return;
       open = value;
+      if (open) void loadCheckIn();
+      else resetCheckIn();
       if (open && !snapshot) status.textContent = 'Waiting for an approved GBP ISA snapshot.';
       if (open && (!report || checkedSlot !== cutoffSlot())) void load();
       if (!open) { pending?.abort(); pending = null; }
     },
     clear() {
+      resetCheckIn();
       pending?.abort(); pending = null;
       open = false; snapshot = null; report = null; checkedSlot = null;
       horizon = 90; cluster = -1; exclusionOpen = false; order = 'global';

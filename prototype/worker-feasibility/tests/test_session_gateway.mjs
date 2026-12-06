@@ -458,3 +458,146 @@ test("Schema 2 keeps unknown holding weights, funding, risk and manual fields ex
   assert.equal(data.meridian_risk.reason, "meridian_unavailable");
   assert.ok(exportMarkdown(data).includes("GBP position mark missing."));
 });
+
+test("forecast machine check-in accepts only the configured bearer and empty body", async () => {
+  const state = setup();
+  const token = "A".repeat(43);
+  state.env.FORECAST_RUNNER_TOKEN = token;
+  const writes = [];
+  state.env.SYNC = { idFromName: name => name, get(name) {
+    assert.equal(name, "shared-isa");
+    return { fetch(r) { writes.push(r); return Response.json({ last_check_in: "2026-11-30T22:10:00.000Z" }); } };
+  }};
+  const path = ORIGIN + "/api/v1/forecast/check-in";
+  const send = (headers, body) => gateway.fetch(new Request(path, {method: "POST", headers, body}), state.env);
+  const bearer = {authorization: "Bearer " + token};
+  assert.equal((await send({})).status, 401);
+  assert.equal((await send({authorization: "Bearer " + "B".repeat(43)})).status, 401);
+  assert.equal((await send({...bearer, cookie: "synthetic"})).status, 403);
+  assert.equal((await send({...bearer, origin: ORIGIN})).status, 403);
+  assert.equal((await send(bearer, "{}")).status, 400);
+  const result = await send(bearer);
+  assert.equal(result.status, 200);
+  privateResponse(result);
+  assert.equal(writes.length, 1);
+  assert.equal(writes[0].method, "POST");
+  assert.equal(writes[0].headers.has("authorization"), false);
+  assert.equal(state.requests.length, 0);
+  delete state.env.FORECAST_RUNNER_TOKEN;
+  assert.equal((await send(bearer)).status, 503);
+  assert.equal(writes.length, 1);
+});
+
+test("forecast status verifies membership before reading the private heartbeat", async () => {
+  const state = setup();
+  let reads = 0;
+  state.env.SYNC = {idFromName: name => name, get: () => ({
+    fetch(r) {
+      assert.equal(r.method, "GET");
+      assert.equal(r.url, "https://sync.internal/forecast-heartbeat");
+      reads++;
+      return Response.json({last_check_in: null});
+    },
+  })};
+  const check = () => gateway.fetch(new Request(ORIGIN + "/api/v1/portfolio/forecast-status",
+    {headers: {cookie: "synthetic"}}), state.env);
+  const ok = await check();
+  assert.deepEqual(await ok.json(), {last_check_in: null, coverage: null});
+  privateResponse(ok);
+  assert.equal(state.requests[0].url, ORIGIN + "/api/v1/session/current");
+  assert.equal(state.requests[0].headers.get("cookie"), "synthetic");
+  for (const status of [401, 403, 503]) {
+    state.env.APP.get = () => ({fetch: () => new Response(null, {status})});
+    assert.equal((await check()).status, status);
+  }
+  assert.equal(reads, 1);
+});
+
+test("runner GET returns only its configured inputs after bearer validation", async () => {
+  const state = setup();
+  const token = "A".repeat(43);
+  state.env.FORECAST_RUNNER_TOKEN = token;
+  let receipts = 0;
+  state.env.SYNC = {idFromName: name => name, get: () => ({fetch(r) {
+    assert.equal(r.url, "https://sync.internal/forecast-inputs-read");
+    assert.equal(r.method, "POST");
+    receipts++;
+    return Response.json({pending: true});
+  }})};
+  let reads = 0;
+  const planning = {forecastInputs: async () => { reads++; return {sessions: []}; }};
+  const read = auth => gateway.fetch(new Request(ORIGIN + "/api/v1/forecast/inputs",
+    {headers: {authorization: auth}}), state.env, undefined, planning);
+  assert.equal((await read("")).status, 401);
+  assert.equal(reads, 0);
+  const ok = await read("Bearer " + token);
+  assert.deepEqual(await ok.json(), {sessions: []});
+  privateResponse(ok);
+  assert.equal(reads, 1);
+  assert.equal(state.requests.length, 0);
+  assert.equal(receipts, 1);
+  planning.forecastInputs = async () => { throw new Error("fixture unavailable"); };
+  assert.equal((await read("Bearer " + token)).status, 503);
+  assert.equal(receipts, 1);
+});
+
+test("forecast run requires member, exact origin, matching CSRF cookie and empty body", async () => {
+  const {env} = setup();
+  const operations = [];
+  env.SYNC = {idFromName: name => name, get: () => ({fetch(req) {
+    operations.push(req.url);
+    return Response.json({pending: true});
+  }})};
+  const headers = {origin: ORIGIN, "x-csrf-token": CSRF, cookie: "__Host-meridian_csrf=" + CSRF};
+  const run = (changes = {}, body) => gateway.fetch(new Request(ORIGIN + "/api/v1/portfolio/forecast-run", {
+    method: "POST", headers: {...headers, ...changes}, body,
+  }), env);
+  assert.equal((await run({origin: "https://other.example"})).status, 403);
+  assert.equal((await run({cookie: ""})).status, 403);
+  assert.equal((await run({}, "x")).status, 400);
+  assert.equal(operations.length, 0);
+  assert.equal((await run()).status, 200);
+  env.APP.get = () => ({fetch: () => new Response(null, {status: 401})});
+  assert.equal((await run()).status, 401);
+  assert.deepEqual(operations, ["https://sync.internal/forecast-run"]);
+});
+
+test("forecast pending is runner-only and returns only the queue flag", async () => {
+  const {env} = setup();
+  env.FORECAST_RUNNER_TOKEN = "A".repeat(43);
+  env.SYNC = {idFromName: name => name, get: () => ({fetch(req) {
+    assert.equal(req.url, "https://sync.internal/forecast-pending");
+    assert.equal(req.method, "GET");
+    return Response.json({pending: false});
+  }})};
+  const get = headers => gateway.fetch(new Request(ORIGIN + "/api/v1/forecast/pending", {headers}), env);
+  assert.equal((await get({})).status, 401);
+  const bearer = {authorization: "Bearer " + env.FORECAST_RUNNER_TOKEN};
+  assert.equal((await get({...bearer, cookie: "fake"})).status, 403);
+  const result = await get(bearer);
+  assert.deepEqual(await result.json(), {pending: false});
+  privateResponse(result);
+});
+
+test("forecast readiness accepts bounded exact counts and a calendar day", async () => {
+  const {env} = setup();
+  const token = "A".repeat(43);
+  env.FORECAST_RUNNER_TOKEN = token;
+  const bodies = [];
+  env.SYNC = {idFromName: name => name, get: () => ({async fetch(req) {
+    bodies.push(await req.json());
+    return Response.json({pending: false});
+  }})};
+  const submit = body => gateway.fetch(new Request(ORIGIN + "/api/v1/forecast/check-in", {
+    method: "POST", body, headers: {authorization: "Bearer " + token, "content-type": "application/json"},
+  }), env);
+  const receipt = {as_of: "2026-12-04", eligible: 11, wins: 5, warmup: 20,
+    missing_features: 3, missing_endpoint: 1, pending: 5};
+  for (const invalid of [{wins: 12}, {warmup: 254}, {pending: -1}, {eligible: true},
+    {missing_features: 0.5}, {pending: undefined}, {other: 1}, {as_of: "2026-02-30"}]) {
+    assert.equal((await submit(JSON.stringify({...receipt, ...invalid}))).status, 400);
+  }
+  assert.equal((await submit(" ".repeat(16385))).status, 413);
+  assert.equal((await submit(JSON.stringify(receipt))).status, 200);
+  assert.deepEqual(bodies, [receipt]);
+});

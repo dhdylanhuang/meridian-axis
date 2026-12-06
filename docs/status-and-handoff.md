@@ -1,6 +1,16 @@
 # Current status and handoff
 
-Reviewed **28 November 2026**. This file is the authoritative implementation snapshot. Dated delivery evidence and superseded instructions are retained in [historical checkpoints](status-history.md).
+Reviewed **5 December 2026**. This file is the authoritative implementation snapshot. Dated delivery evidence and superseded instructions are retained in [historical checkpoints](status-history.md).
+
+## Meridian portfolio beta attribution
+
+The Rust calculation uses today's ISA weights and a shared sample of reviewed GBP broker price returns against VUAG. The targeted regression case covers positive and negative contributions, a split, an uncovered holding and reconciliation to the covered beta. The member view shows matched counts and weights before estimates qualify. [Method](correlation.md#portfolio-beta-attribution)
+
+## Meridian shadow forecast
+
+Deployed 5 December from local commit `81d4132`. The installed Mac runner published a dated portfolio abstention and a historical US equity replay. The authenticated production receipt matched the submitted report. The replay used 252 training examples. A separate local check verified that retries preserve an issue and that an outcome attaches five sessions later.
+
+The December 4 panel had nine matched sessions out of ten and zero eligible training examples. The workbook archive covered seven calendar dates. No usable long backfill was established. Automated broker price review now supplies dated, per-listing exclusions. Optional manual spans can further restrict the model sample. The first prospective portfolio probability, its settlement and predictive skill remain unverified. [Next engineering delivery](next-milestone.md#meridian-price-review-and-market-exposure)
 
 ## Risk display precision · 5 December 2026
 
