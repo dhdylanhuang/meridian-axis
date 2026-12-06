@@ -35,13 +35,13 @@ export default {
         if (valid) holdings[benchmark.ticker] = benchmark.isin;
         const id = env.SYNC.idFromName("shared-isa");
         const service = env.SYNC.get(id);
-        // Only interactive Meridian views opt into vendor-derived history.
-        if (valid && options.interactive) {
+        // Meridian and the AI brief explicitly request the same historical basis.
+        if (valid && options.historical) {
           let historic = null;
           try { historic = await historicalInputs(service, holdings, benchmark.ticker); }
           catch { /* Keep broker analytics reachable if the archive cannot be read. */ }
           if (historic) {
-            const {interactive, ...view} = options;
+            const {historical, ...view} = options;
             return portfolioMeridianJSON(JSON.stringify({
               snapshot, now: new Date().toISOString(), ...view, ...historic,
             }));
@@ -58,7 +58,7 @@ export default {
           if (fallback.ok) panel = await fallback.json();
         }
         const {review, ...broker_cutoff} = panel;
-        const {interactive, ...view} = options;
+        const {historical, ...view} = options;
         return portfolioMeridianJSON(JSON.stringify({
           snapshot, broker_cutoff, beta_review: review || {}, beta_benchmark: valid ? benchmark.ticker : null, now: new Date().toISOString(), ...view,
         }));

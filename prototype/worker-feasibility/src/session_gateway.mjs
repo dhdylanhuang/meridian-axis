@@ -398,7 +398,7 @@ export default {
       if (selection) {
         const [, window, a, b, basis] = selection;
         return await calculateMeridian(app, origin, headers, {
-          window: Number(window), pair: a == null ? null : [Number(a), Number(b)], pair_only: basis === "pair", interactive: true,
+          window: Number(window), pair: a == null ? null : [Number(a), Number(b)], pair_only: basis === "pair", historical: true,
         }, planning);
       }
       if (calculator) {
