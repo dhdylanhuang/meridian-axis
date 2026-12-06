@@ -453,21 +453,27 @@
         bracket.style.gridColumn = '1';
         bracket.style.gridRow = `${row+2}/span ${members.length}`;
       }
-      const name = add(table,'span',report.holdings[a].name,'meridian-row');
+      const holding = report.holdings[a];
+      const name = add(table,'span',null,'meridian-row');
+      add(name,'strong',holding.ticker);
+      add(name,'small',holding.name);
       name.style.setProperty('--sector',colour(a));
       name.style.gridRow = row+2;
       name.style.gridColumn = '2';
-      name.title = report.holdings[a].name;
+      name.title = holding.name;
       ordering.forEach((b,col) => {
         const rho = report.matrix[a][b];
         const isSelected = pair.includes(a) && pair.includes(b) && a !== b;
         const cell = a === b ? add(table,'span','1.00') : button(table,coeff(rho),() => void load([a,b]),isSelected);
         const neutral = [34,46,52], endpoint = rho > 0 ? [124,207,186] : [165,92,77];
-        cell.style.backgroundColor = `rgb(${neutral.map((v,i) => Math.round(v + (endpoint[i]-v)*Math.abs(rho))).join(',')})`;
-        cell.style.color = rho > .48 ? '#111a20' : '#f0f5f7';
+        if (a !== b) {
+          cell.style.backgroundColor = `rgb(${neutral.map((v,i) => Math.round(v + (endpoint[i]-v)*Math.abs(rho))).join(',')})`;
+          cell.style.color = rho > .50 ? '#000' : '#fff';
+        }
         cell.style.gridRow = row+2;
         cell.style.gridColumn = col+3;
         cell.className = 'meridian-cell';
+        if (a === b) cell.classList.add('meridian-diagonal');
         if (order === 'global' && selected.includes(a) && selected.includes(b)) cell.classList.add('meridian-cluster-cell');
         cell.title = describe(a,b);
         if (a === b) return;
@@ -494,7 +500,7 @@
       });
     });
     [tableWrap.scrollLeft, tableWrap.scrollTop] = scroll;
-    const sectorLegend = add(matrixPanel, 'div', null, 'meridian-legend');
+    const sectorLegend = add(matrixPanel, 'div', null, 'meridian-legend meridian-legend-sectors');
     for (const [i,sector] of sectors.entries()) {
       const label = add(sectorLegend,'span',sector,'meridian-sector');
       label.style.setProperty('--sector',colours[i % colours.length]);
@@ -529,11 +535,15 @@
     capitalPanel.replaceChildren();
     add(capitalPanel,'h2','Capital & risk');
     add(capitalPanel,'p',`${money(report.isa)} ISA · Account captured ${timestamp(report.capture_time)}`);
-    const clusterControls = add(capitalPanel, 'div', null, 'segmented meridian-clusters');
+    const clusterControls = add(capitalPanel, 'div', null, 'meridian-clusters');
     for (const [i,members] of (report.clusters ?? []).entries()) {
-      const label = `Cluster ${i+1} · ${members.map(k => report.holdings[k].ticker).join(' / ')}`;
-      const control = button(clusterControls,label,() => selectGroup(i,'.meridian-cluster-choice'),i===cluster);
+      const tickers = members.map(k => report.holdings[k].ticker);
+      const control = button(clusterControls,null,() => selectGroup(i,'.meridian-cluster-choice'),i===cluster);
       control.className = 'meridian-cluster-choice';
+      control.title = tickers.join(', ');
+      add(control,'strong',`Cluster ${i+1}`);
+      add(control,'span',`${tickers.length} ${tickers.length === 1 ? 'holding' : 'holdings'}`);
+      add(control,'small',tickers.join(' / '));
     }
     const table = add(capitalPanel,'div',null,'meridian-comparison');
     const headers = add(table,'div',null,'meridian-comparison-row meridian-comparison-head');
@@ -568,7 +578,7 @@
       members.id = 'meridian-members'; members.hidden = !expanded;
       for (const k of report.clusters[cluster]) {
         const h = report.holdings[k];
-        row(`${h.ticker} · ${h.sector}`,h.capital,risk[k],undefined,members);
+        row(`${h.ticker} · ${h.sector}`,h.capital,risk[k],undefined,members,'meridian-member');
       }
       expand.addEventListener('click',() => {
         expanded = !expanded; members.hidden = !expanded;
