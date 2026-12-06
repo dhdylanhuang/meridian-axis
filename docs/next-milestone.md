@@ -1,5 +1,9 @@
 # Next delivery and closeout
 
+## Active assignment · all-holdings historical backfill
+
+Connect a free historical source, map every current listing and publish historical coverage, correlations, beta attribution and a labelled forecast replay. [Implementation plan and acceptance criteria](all-holdings-backfill.md)
+
 ## Meridian price review and market exposure
 
 Updated **5 December 2026**. The forecast workflow is deployed. Automated price review applies to both legs of the broker-price forecast. The comparison uses retained GBP holding marks and corporate-action evidence. The focused replay excludes a documented split and a missing observation while preserving an ordinary price move. Verify the first prospective issue and its five-session outcome when sufficient comparable history exists. [Runner contract](mac-forecast-check-in.md#shadow-forecasts)
