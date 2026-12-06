@@ -3,6 +3,11 @@ import { buildExport, exportMarkdown } from "./portfolio_export.mjs";
 // Application session transport. Provider/database secrets belong to the private owner.
 const ROUTES = new Map([
   ["/health", "GET"],
+  ["/api/v1/forecast/check-in", "POST"],
+  ["/api/v1/forecast/inputs", "GET"],
+  ["/api/v1/forecast/pending", "GET"],
+  ["/api/v1/portfolio/forecast-run", "POST"],
+  ["/api/v1/portfolio/forecast-status", "GET"],
   ["/api/v1/portfolio/snapshot", "GET"],
   ["/api/v1/portfolio/export", "GET"],
   ["/api/v1/portfolio/history", "GET"],
@@ -87,6 +92,89 @@ async function boundedBody(request, maximum) {
     if (!finished) void reader.cancel().catch(() => {});
     reader.releaseLock();
   }
+}
+
+async function runnerAuthorized(request, token) {
+  const supplied = /^Bearer ([A-Za-z0-9_-]{43})$/.exec(request.headers.get("authorization") ?? "");
+  if (!supplied) return false;
+  // Compare fixed-length digests so matching token prefixes cannot short-circuit verification.
+  const digest = value => crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
+  const [expected, actual] = await Promise.all([digest(token), digest(supplied[1])]);
+  const a = new Uint8Array(expected), b = new Uint8Array(actual);
+  let different = 0;
+  for (let i = 0; i < a.length; i++) different |= a[i] ^ b[i];
+  return different === 0;
+}
+
+const COUNT_FIELDS = ["eligible", "wins", "warmup", "missing_features", "missing_endpoint", "pending"];
+
+function readinessReceipt(bytes) {
+  let value;
+  try {
+    value = JSON.parse(new TextDecoder("utf-8", {fatal: true}).decode(bytes));
+  } catch {
+    throw new InvalidInput("readiness_invalid", 400);
+  }
+  const forecast = value?.forecast;
+  if (forecast !== undefined) {
+    const validDay = s => typeof s === "string" && /^\d{4}-\d{2}-\d{2}$/.test(s) &&
+      Number.isFinite(Date.parse(s)) && new Date(s).toISOString().slice(0,10) === s;
+    function validIssue(x, live, settled) {
+      const fields = ["pair","issue","fit","n","baseline","probability",
+        ...(live ? ["reason","created"] : []), ...(settled ? ["outcome","end"] : [])];
+      if (!x || Object.keys(x).length !== fields.length || !fields.every(k => Object.hasOwn(x,k)) ||
+          typeof x.pair !== "string" || !/^[A-Za-z0-9_.-]{1,128} \/ [A-Za-z0-9_.-]{1,128}$/.test(x.pair) ||
+          !validDay(x.issue) || !Number.isInteger(x.n) || x.n < 0 || x.n > 252) return false;
+      if (live && (typeof x.created !== "string" || !Number.isFinite(Date.parse(x.created)))) return false;
+      if (x.fit !== null && (!validDay(x.fit) || x.fit > x.issue)) return false;
+      if (settled && (![0,1].includes(x.outcome) || !validDay(x.end) || x.end <= x.issue)) return false;
+      if (live && x.reason !== null) return !settled && x.probability === null && x.baseline === null &&
+        ["insufficient_history","price_review_pending","missed_issue_window","missing_feature_window",
+         "one_outcome_class","fit_failed"].includes(x.reason);
+      return x.n >= 60 && x.fit !== null && [x.baseline,x.probability].every(v =>
+        Number.isFinite(v) && v >= 0 && v <= 1);
+    }
+    const review = forecast?.review;
+    const codes = new Set(["ok","missing","listing","split","action","quantity","move","unverified","manual"]);
+    if (review !== undefined && (!review || Object.keys(review).length !== 3 ||
+        !Number.isInteger(review.sessions) || review.sessions < 1 || review.sessions > 253 ||
+        !Number.isInteger(review.eligible) || review.eligible < 0 || review.eligible > value.eligible ||
+        !Array.isArray(review.exceptions) || review.exceptions.length > review.sessions ||
+        review.exceptions.some((row,i) => !Array.isArray(row) || row.length !== 3 || !validDay(row[0]) ||
+          row[0] > value.as_of || (i && row[0] <= review.exceptions[i-1][0]) ||
+          !codes.has(row[1]) || !codes.has(row[2]) || (row[1] === "ok" && row[2] === "ok")))) {
+      throw new InvalidInput("forecast_review_invalid", 400);
+    }
+    if (!forecast || Object.keys(forecast).length !== (review === undefined ? 3 : 4) ||
+        !validIssue(forecast.live,true,false) || forecast.live.issue !== value.as_of ||
+        (forecast.replay !== null && !validIssue(forecast.replay,false,true)) ||
+        (forecast.settled !== null && !validIssue(forecast.settled,true,true))) {
+      throw new InvalidInput("forecast_invalid", 400);
+    }
+  }
+  if (!value || typeof value !== "object" || Array.isArray(value) ||
+      Object.keys(value).length !== COUNT_FIELDS.length + (forecast === undefined ? 1 : 2) || !Object.hasOwn(value, "as_of") ||
+      COUNT_FIELDS.some(key => !Object.hasOwn(value, key) || !Number.isSafeInteger(value[key]) ||
+        value[key] < 0 || value[key] > 253) || value.wins > value.eligible) {
+    throw new InvalidInput("readiness_invalid", 400);
+  }
+  if (value.as_of !== null) {
+    const day = value.as_of;
+    const parsed = typeof day === "string" && /^\d{4}-\d{2}-\d{2}$/.test(day) ? Date.parse(day) : NaN;
+    if (!Number.isFinite(parsed) || new Date(parsed).toISOString().slice(0, 10) !== day) {
+      throw new InvalidInput("readiness_invalid", 400);
+    }
+  }
+  return value;
+}
+
+async function forecastOperation(env, method, path = "forecast-heartbeat", receipt = null) {
+  const service = env.SYNC.get(env.SYNC.idFromName("shared-isa"));
+  const result = await service.fetch(new Request("https://sync.internal/" + path, {
+    method, ...(receipt ? {headers: {"Content-Type": "application/json"}, body: JSON.stringify(receipt)} : {}),
+  }));
+  if (!result.ok) return failure("forecast_status_unavailable", 503);
+  return new Response(result.body, {status: result.status, headers: privateHeaders(result.headers)});
 }
 
 async function calculatePlan(app, origin, headers, body, calculate) {
@@ -212,6 +300,31 @@ export default {
       const method = ROUTES.get(url.pathname);
       if (!method) return failure("not_found", 404);
       if (request.method !== method) return failure("method_not_allowed", 405, { Allow: method });
+      if (url.pathname.startsWith("/api/v1/forecast/")) {
+        if (request.headers.has("origin") || request.headers.has("cookie")) {
+          return failure("runner_unauthorized", 403);
+        }
+        if (typeof env.FORECAST_RUNNER_TOKEN !== "string" || !NONCE.test(env.FORECAST_RUNNER_TOKEN)) {
+          return failure("runner_unconfigured", 503);
+        }
+        if (!await runnerAuthorized(request, env.FORECAST_RUNNER_TOKEN)) return failure("runner_unauthorized", 401);
+        const body = await boundedBody(request, method === "POST" ? 16384 : 0);
+        if (method === "POST") {
+          if (body.length && request.headers.get("content-type") !== "application/json") {
+            return failure("request_invalid", 400);
+          }
+          return await forecastOperation(env, method, "forecast-heartbeat", body.length ? readinessReceipt(body) : null);
+        }
+        if (url.pathname === "/api/v1/forecast/pending") return await forecastOperation(env, method, "forecast-pending");
+        try {
+          const inputs = await planning.forecastInputs();
+          const receipt = await forecastOperation(env, "POST", "forecast-inputs-read");
+          if (!receipt.ok) return receipt;
+          return Response.json(inputs, {headers: privateHeaders()});
+        } catch {
+          return failure("forecast_inputs_unavailable", 503);
+        }
+      }
       // Workers combines duplicate headers. Exact comparisons/nonce syntax
       // reject merged Origin, Host, CSRF and login Content-Type values.
       const suppliedOrigin = request.headers.get("origin");
@@ -225,7 +338,8 @@ export default {
       }
       const endpoint = url.pathname.split("/").at(-1);
       const calculator = ["projections", "stress-tests"].includes(endpoint) ? endpoint : null;
-      if (calculator) {
+      const forecastRun = url.pathname === "/api/v1/portfolio/forecast-run";
+      if (forecastRun || calculator) {
         const csrfCookies = (request.headers.get("cookie") ?? "").split(";")
           .map(value => value.trim()).filter(value => value.startsWith("__Host-meridian_csrf="));
         if (csrfCookies.length !== 1 || csrfCookies[0] !== "__Host-meridian_csrf=" + csrf) {
@@ -249,6 +363,21 @@ export default {
       });
       const id = env.APP.idFromName("meridian-session-application");
       const app = env.APP.get(id);
+      if (forecastRun || url.pathname === "/api/v1/portfolio/forecast-status") {
+        const session = await app.fetch(new Request(origin.origin + "/api/v1/session/current", {headers, redirect: "manual"}));
+        if (!session.ok) return failure("session_required", session.status >= 400 ? session.status : 503);
+        if (forecastRun) return await forecastOperation(env, "POST", "forecast-run");
+        const heartbeat = await forecastOperation(env, "GET");
+        if (!heartbeat.ok) return heartbeat;
+        const status = await heartbeat.json();
+        let coverage = null;
+        try {
+          coverage = await planning.forecastCoverage();
+        } catch {
+          // The server-received heartbeat remains valid when source evidence is unavailable.
+        }
+        return Response.json({...status, coverage}, {headers: privateHeaders()});
+      }
       if (selection) {
         const [, window, a, b, basis] = selection;
         return await calculateMeridian(app, origin, headers, {

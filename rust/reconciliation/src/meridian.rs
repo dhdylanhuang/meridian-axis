@@ -6,6 +6,9 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
 
+#[path = "meridian_beta.rs"]
+mod beta;
+
 const MINIMUM: usize = 60;
 const CLUSTER_DISTANCE: f64 = 0.83;
 
@@ -15,6 +18,9 @@ struct Request {
     snapshot: Value,
     reviewed: Option<Value>,
     broker_cutoff: Option<Value>,
+    beta_benchmark: Option<String>,
+    #[serde(default)]
+    beta_review: BTreeMap<String, Vec<String>>,
     now: String,
     window: usize,
     pair: Option<[usize; 2]>,
@@ -408,8 +414,10 @@ pub fn calculate_json(input: &str) -> Result<String> {
     } else {
         "available"
     };
+    let attribution = request.beta_benchmark.as_deref().map(|ticker|
+        beta::calculate(positions, &isa, &dates, &prices, &request.beta_review, ticker));
     let mut report = json!({
-        "method":"meridian_common_sample_v1", "state":state, "window":window, "minimum":MINIMUM,
+        "beta_attribution":attribution,"method":"meridian_common_sample_v1", "state":state, "window":window, "minimum":MINIMUM,
         "price_basis": if broker { "trading212_fixed_cutoff_gbp_price_v1" } else { "reviewed_gbp_total_return" },
         "latest_scheduled_date":dates.last(),
         "sample_start":rows.first().map(|&i| dates[i]),

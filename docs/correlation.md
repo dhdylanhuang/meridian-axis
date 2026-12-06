@@ -119,3 +119,9 @@ The held-pair 90-day default alert threshold is 0.85. Pair-average, benchmark co
 Synthetic increasing/decreasing nonconstant series produce +1/−1; a constructed orthogonal sample produces zero within tolerance. Validate common-panel symmetry/diagonal/bounds/PSD, singular but valid matrices, shrinkage comparison on identical inputs, deterministic clustering and weighted-simple group returns.
 
 Test 30-day unreliability at minimum 60; no alerts from insufficient samples; constant series excluded; holidays filled only to limit; open-market missing data not holiday-filled; weekly count labelled; missing group member not renormalised away; pair detail preserves sample identity; omitted cash and excluded exposure shown. The VNRG/VUAG overlap fixture belongs to look-through exposure tests once its evidence exists, not a fabricated correlation target.
+
+## Portfolio beta attribution
+
+The Meridian uses Rust/WebAssembly to compare current stock and ETF weights with the London GBP VUAG benchmark on the latest 90 scheduled return intervals. Weights use total ISA value. A holding needs 60 matched simple GBP price returns. Both endpoints for each leg must pass the automated broker-price review. All published slopes use the same intersection of eligible dates, with at least 60 shared returns and a varying benchmark.
+
+A holding contributes its ISA weight times its regression beta. The sum gives the covered holdings’ contribution to ISA beta. Partial coverage leaves the other holdings’ sensitivity unknown. Cash remains in the denominator. The rolling history uses the same currently eligible holdings and frozen weights across earlier windows. It describes historical sensitivity of today's basket. Exclusions, per-holding counts and the covered percentage remain visible during collection. The Risk tab's realised account-return beta has a separate return series and interpretation.

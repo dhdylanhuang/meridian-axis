@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import fs from 'node:fs';
 import path from 'node:path';
+import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { spawn, spawnSync } from 'node:child_process';
 import { createCashReconciler, MAX_CASH_WASM_BYTES } from '../src/cash_reconciliation_adapter.mjs';
@@ -41,7 +42,7 @@ test('WASM validates input limits and failures safely, then accepts the next req
 test('Cloudflare local workerd executes the same precompiled WASM module', {timeout:45_000}, async () => {
   const child=spawn(process.execPath,[path.join(prototype,'node_modules/.bin/wrangler'),
     'dev','-c','wrangler.reconciliation-local.jsonc','--local','--ip','127.0.0.1','--port','8797',
-    '--persist-to','/private/tmp/meridian-reconciliation-workerd',
+    '--persist-to',path.join(tmpdir(),'meridian-reconciliation-workerd'),
   ],{cwd:prototype,detached:true,env:{...process.env,WRANGLER_SEND_METRICS:'false',WRANGLER_WRITE_LOGS:'false'},stdio:['ignore','pipe','pipe']});
   try {
     await new Promise((resolve,reject)=>{

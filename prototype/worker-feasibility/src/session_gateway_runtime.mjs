@@ -1,4 +1,5 @@
 import gateway from './session_gateway.mjs';
+import { readForecastInputs, summarizeForecastInputs } from './forecast_inputs.mjs';
 import { portfolioChangesJSON, portfolioMeridianJSON, portfolioProjectionJSON, portfolioSectorRollupJSON, portfolioStressJSON, reconcileCashJSON } from './cash_reconciliation.mjs';
 export { CashReconciliation } from './cash_reconciliation_rpc.mjs';
 
@@ -6,6 +7,8 @@ export default {
   scheduled: gateway.scheduled,
   async fetch(request, env) {
     const response = await gateway.fetch(request, env, portfolioChangesJSON, {
+      forecastInputs: () => readForecastInputs(env, true),
+      forecastCoverage: async () => summarizeForecastInputs(await readForecastInputs(env)),
       exportConfig: env.AXIS_EXPORT_CONFIG,
       exportEvidence: async inputs => {
         const start = inputs.changes.start.account_captured_at;
@@ -24,13 +27,25 @@ export default {
         const holdings = Object.fromEntries(snapshot.positions
           .filter(row => typeof row.isin === 'string' && /^[A-Z]{2}[A-Z0-9]{9}[0-9]$/.test(row.isin))
           .map(row => [row.ticker, row.isin]));
+        // Use the pinned London benchmark even when it is outside the current holdings.
+        const benchmark = JSON.parse(env.FORECAST_PAIR_JSON || '{}').benchmark;
+        const valid = benchmark?.isin === 'IE00BFMXXD54' && /^[A-Za-z0-9_.-]{1,128}$/.test(benchmark.ticker)
+          && (!holdings[benchmark.ticker] || holdings[benchmark.ticker] === benchmark.isin);
+        if (valid) holdings[benchmark.ticker] = benchmark.isin;
         const id = env.SYNC.idFromName("shared-isa");
         const reply = await env.SYNC.get(id).fetch(new Request("https://sync.internal/cutoff-holdings", {
-          method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ holdings }),
+          method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ holdings, attribution_review: valid }),
         }));
-        const broker_cutoff = reply.ok ? await reply.json() : {};
+        let panel = reply.ok ? await reply.json() : {};
+        if (!reply.ok && valid) {
+          const fallback = await env.SYNC.get(id).fetch(new Request("https://sync.internal/cutoff-holdings", {
+            method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({holdings}),
+          }));
+          if (fallback.ok) panel = await fallback.json();
+        }
+        const {review, ...broker_cutoff} = panel;
         return portfolioMeridianJSON(JSON.stringify({
-          snapshot, broker_cutoff, now: new Date().toISOString(), ...options,
+          snapshot, broker_cutoff, beta_review: review || {}, beta_benchmark: valid ? benchmark.ticker : null, now: new Date().toISOString(), ...options,
         }));
       },
       projections: portfolioProjectionJSON,

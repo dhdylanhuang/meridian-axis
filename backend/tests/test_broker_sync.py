@@ -699,12 +699,20 @@ def test_cutoff_pilot_reuses_scheduled_account_request_and_keeps_gaps(setup, mon
     clock[0] += timedelta(days=2)
     api.rows["account_summary"]["records"][0]["totalValue"] = "10.123456789"
     assert run()["status"] == "outside_session"
-    observed = read_holdings(engine, {"holdings": {ticker:"GB0000000001"}},
-                             now=datetime(2026, 11, 25, 22, 3, tzinfo=UTC))
-    assert observed == {"dates":["2026-11-23", "2026-11-24", "2026-11-25"],
-                        "levels":{ticker:["4.15",None,"150"]}}
-    changed = read_holdings(engine, {"holdings": {ticker:"GB0000000002"}},
-                            now=datetime(2026, 11, 25, 22, 3, tzinfo=UTC))
+    observed = read_holdings(
+        engine,
+        {"holdings": {ticker: "GB0000000001"}},
+        now=datetime(2026, 11, 25, 22, 3, tzinfo=UTC),
+    )
+    assert observed == {
+        "dates": ["2026-11-23", "2026-11-24", "2026-11-25"],
+        "levels": {ticker: ["4.15", None, "150"]},
+    }
+    changed = read_holdings(
+        engine,
+        {"holdings": {ticker: "GB0000000002"}},
+        now=datetime(2026, 11, 25, 22, 3, tzinfo=UTC),
+    )
     assert changed["levels"][ticker] == [None, None, None]
     coverage = {"start_at": "2026-11-01T00:00:00Z", "end_at": "2026-11-30T00:00:00Z"}
     with Session(engine) as db:
