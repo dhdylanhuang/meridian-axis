@@ -2,9 +2,15 @@
 
 ## Meridian price review and market exposure
 
-Updated **5 December 2026**. The forecast workflow is deployed. Automated price review applies to both legs of the broker-price forecast. The comparison uses retained GBP holding marks and corporate-action evidence. The focused replay excludes a documented split and a missing observation while preserving an ordinary price move. Verify the first prospective issue and its five-session outcome when sufficient comparable history exists. [Runner contract](mac-forecast-check-in.md#shadow-forecasts)
+Updated **6 December 2026**. The forecast workflow is deployed. Automated price review applies to both legs of the broker-price forecast. The comparison uses retained GBP holding marks and corporate-action evidence. The focused replay excludes a documented split and a missing observation while preserving an ordinary price move. Verify the first prospective issue and its five-session outcome when sufficient comparable history exists. [Runner contract](mac-forecast-check-in.md#shadow-forecasts)
 
 **Portfolio beta attribution.** The Meridian computes rolling VUAG beta and signed holding contributions in Rust. Monitor reviewed coverage while observations accumulate. The first published estimate needs 60 shared returns and a varying benchmark. [Calculation and coverage](correlation.md#portfolio-beta-attribution)
+
+### Acceptance checks for the incoming team
+
+1. At the next authenticated dashboard session, visually verify the beta table shows holding weights, matched returns, exclusions and coverage during collection. The Rust regression, compiled WebAssembly and production health were checked. The signed-in visual check remained open when the browser session expired.
+2. Use the existing scheduled collection. When a model issue qualifies, record its issue session, weekly fit date, probability and baseline. Five scheduled sessions later, verify settlement against the original issue. Keep the historical US replay labelled separately. Sixty usable **training examples** gate the model trial; sixty shared **returns** gate beta.
+3. Once prospective outcomes accumulate, compare the model and baseline on the same dated cases. Track abstentions, coverage and Brier score. The first probability is a delivery milestone; evidence of predictive skill requires subsequent observations.
 
 ## Earlier dashboard roadmap
 

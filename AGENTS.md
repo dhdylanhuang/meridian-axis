@@ -6,7 +6,7 @@
 2. Use [the documentation index](docs/README.md) to select the task's domain contract, relevant requirements, implementation and tests. Read architecture/ADRs when changing runtime or persistence.
 3. Read [agent workflow](docs/agent-workflow.md) before coordinating parallel work. Historical checkpoints are reference material for a specific evidence question.
 
-**Meridian forecasting, 5 December 2026.** The Rust shadow workflow is deployed. Use the [next delivery brief](docs/next-milestone.md#meridian-price-review-and-market-exposure) for the automated price review handoff and the proposed portfolio beta follow-on. The owner has authorised commits and deployments within the agreed project scope.
+**Engineering handoff, 6 December 2026.** The deployed shadow forecast, automated price review, trade-fill reconciliation and Rust beta attribution are on `main`. Incoming engineering agents should start with the [release handoff](docs/status-and-handoff.md#engineering-handoff) and [next acceptance checks](docs/next-milestone.md#meridian-price-review-and-market-exposure). The owner has authorised commits and deployments within the agreed project scope.
 
 **Dashboard checkpoint, 21 November 2026.** AXIS overview, holdings, sourced
 exposures, History with observed VUAG comparison, and dated Risk are deployed.
