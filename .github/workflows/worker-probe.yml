@@ -4,10 +4,12 @@ on:
   push:
     paths:
       - 'prototype/worker-feasibility/**'
+      - 'rust/reconciliation/**'
       - '.github/workflows/worker-probe.yml'
   pull_request:
     paths:
       - 'prototype/worker-feasibility/**'
+      - 'rust/reconciliation/**'
       - '.github/workflows/worker-probe.yml'
 
 permissions:
@@ -34,5 +36,15 @@ jobs:
       - uses: actions/setup-node@v6
         with:
           node-version: '24.22.1'
+      - name: Build the locked Rust Worker module
+        shell: bash
+        run: |
+          crate=../../rust/reconciliation
+          rustup target add wasm32-unknown-unknown
+          cargo build --locked --release --target wasm32-unknown-unknown --lib --manifest-path "$crate/Cargo.toml"
+          version=$(python -c 'import tomllib; print(next(p["version"] for p in tomllib.load(open("../../rust/reconciliation/Cargo.lock","rb"))["package"] if p["name"]=="wasm-bindgen"))')
+          cargo install --locked wasm-bindgen-cli --version "=$version"
+          python "$crate/tools/package_wasm.py" --wasm "$crate/target/wasm32-unknown-unknown/release/axis_reconciliation.wasm" --wasm-bindgen "$(command -v wasm-bindgen)"
+      - run: npm ci
       - name: Check synthetic gateway routing and request isolation
-        run: node --test tests/*.mjs
+        run: node --test tests/test_*.mjs
