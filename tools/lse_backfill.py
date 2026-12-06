@@ -99,7 +99,7 @@ def backfill(token, args):
     if args.output.stat().st_mode & 0o077:
         raise ValueError("cache directory must be owner-only")
     failures = 0
-    with (args.output / "imports.jsonl").open("a+", opener=lambda p, flags: os.open(p, flags, 0o600)) as log:
+    with open(args.output / "imports.jsonl", "a+", opener=lambda p, flags: os.open(p, flags, 0o600)) as log:
         log.seek(0)
         completed = {tuple(r["selection"]) for r in map(json.loads, log) if r.get("sha256")
                      and (args.output / (r["sha256"] + ".csv")).exists()}
