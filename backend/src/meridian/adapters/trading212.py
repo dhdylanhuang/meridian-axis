@@ -556,8 +556,10 @@ class Trading212Client:
                 "type": _optional_text(raw.get("type")),
                 "currency": _currency(raw["currency"]),
                 "created_at": _datetime(raw["createdAt"]).isoformat(),
-                **{key: _optional_decimal(raw.get(key))
-                   for key in ("quantity", "filledQuantity", "limitPrice", "stopPrice")},
+                **{
+                    key: _optional_decimal(raw.get(key))
+                    for key in ("quantity", "filledQuantity", "limitPrice", "stopPrice")
+                },
             }
 
         return await self._array(PREFIX + "orders", project)

@@ -239,8 +239,7 @@ def _change_endpoint(row, fields=None):
             exposure.get("method") != "broker_exposures_v1"
             or exposure.get("snapshot_id") != row["id"]
             or exposure.get("currency") != "GBP"
-            or _capture(exposure.get("account_as_of"), observed)
-            != captures["account_captured_at"]
+            or _capture(exposure.get("account_as_of"), observed) != captures["account_captured_at"]
             or _capture(exposure.get("positions_as_of"), observed)
             != captures["positions_captured_at"]
         ):
@@ -277,10 +276,15 @@ def _export_anchor(row, day):
     if row is None:
         return {"date": day.isoformat(), "status": "missing"}
     observed = row.observed_at.astimezone(UTC)
-    return _change_endpoint({
-        "day": observed.date().isoformat(), "id": row.id, "observed_at": observed.isoformat(),
-        "snapshot_json": row.snapshot_json, "digest": row.digest,
-    })
+    return _change_endpoint(
+        {
+            "day": observed.date().isoformat(),
+            "id": row.id,
+            "observed_at": observed.isoformat(),
+            "snapshot_json": row.snapshot_json,
+            "digest": row.digest,
+        }
+    )
 
 
 def read_export_inputs(db, account_id, now):
@@ -328,10 +332,17 @@ def read_export_inputs(db, account_id, now):
         if anchor["status"] == "observed":
             fields = decode_snapshot(saved.snapshot_json, saved.digest)
             anchor["positions"] = [
-                {key: position.get(key) for key in (
-                    "ticker", "quantity", "current_price", "current_value",
-                    "instrument_currency", "account_currency",
-                )}
+                {
+                    key: position.get(key)
+                    for key in (
+                        "ticker",
+                        "quantity",
+                        "current_price",
+                        "current_value",
+                        "instrument_currency",
+                        "account_currency",
+                    )
+                }
                 for position in fields["positions"]
             ]
         weekly.append(anchor)
@@ -341,9 +352,14 @@ def read_export_inputs(db, account_id, now):
         "target_date": target.isoformat(),
         "baseline_positions": baseline_positions,
         "weekly": weekly,
-        "turnover_open": {key: turnover_open.get(key) for key in (
-            "status", "account_captured_at", "invested_value",
-        )},
+        "turnover_open": {
+            key: turnover_open.get(key)
+            for key in (
+                "status",
+                "account_captured_at",
+                "invested_value",
+            )
+        },
     }
 
 

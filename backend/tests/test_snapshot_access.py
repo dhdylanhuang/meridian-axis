@@ -423,6 +423,7 @@ def test_history_selects_latest_per_utc_day_and_preserves_gaps(engine):
 def test_history_postgres_daily_selection_and_compact_projection(postgres_engine):
     check_daily_selection(postgres_engine)
 
+
 def test_portfolio_export_clamps_month_and_picks_only_nearest_saved_baseline(engine):
     seed(engine)
     current = datetime(2026, 3, 31, 15, tzinfo=UTC)
@@ -437,16 +438,27 @@ def test_portfolio_export_clamps_month_and_picks_only_nearest_saved_baseline(eng
             for field in ("account_retrieval", "positions_retrieval"):
                 snapshot[field]["retrieval_completed_at"] = observed.isoformat()
             content = json.dumps(snapshot)
-            db.add(ImportRun(
-                id=identity, account_id="shared-isa", kind="trading212_capture",
-                status="succeeded", started_at=observed,
-            ))
+            db.add(
+                ImportRun(
+                    id=identity,
+                    account_id="shared-isa",
+                    kind="trading212_capture",
+                    status="succeeded",
+                    started_at=observed,
+                )
+            )
             db.flush()
-            db.add(BrokerSnapshot(
-                id=identity, account_id="shared-isa", source_run_id=identity,
-                snapshot_json=content, digest=hashlib.sha256(content.encode()).hexdigest(),
-                observed_at=observed, created_at=observed,
-            ))
+            db.add(
+                BrokerSnapshot(
+                    id=identity,
+                    account_id="shared-isa",
+                    source_run_id=identity,
+                    snapshot_json=content,
+                    digest=hashlib.sha256(content.encode()).hexdigest(),
+                    observed_at=observed,
+                    created_at=observed,
+                )
+            )
     with Session(engine) as db:
         report = read_export_inputs(db, "shared-isa", current)
         assert report["target_date"] == "2026-02-28"

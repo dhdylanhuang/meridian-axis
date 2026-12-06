@@ -320,6 +320,7 @@ class SyncWorkerTests(unittest.IsolatedAsyncioTestCase):
                 "meridian.security.hosted": SimpleNamespace(
                     create_binding_engine=create
                 ),
+                "meridian.application.cash_activity": SimpleNamespace(cash_activity_page=Mock()),
                 "meridian.application.performance_evidence": SimpleNamespace(
                     performance_report=report,
                     MAX_REQUEST_BYTES=128 * 1024,
