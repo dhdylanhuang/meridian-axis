@@ -36,6 +36,7 @@
     position_ineligible: 'Position type or quantity is ineligible',
     missing_approved_series: 'No approved GBP total-return series',
     insufficient_holding_returns: 'Too few usable daily returns',
+    insufficient_shared_history: 'Insufficient overlap with the common sample',
     constant_holding: 'Constant holding returns',
     constant_on_common_sample: 'Constant on the common sample',
     insufficient_matched_returns: 'Too few matched returns in this window.',
@@ -312,6 +313,7 @@
     }
   }
 
+  const historicalBasis = () => report.price_basis === 'lse_historical_gbp_price_v1';
   const brokerBasis = () => report.price_basis === 'trading212_fixed_cutoff_gbp_price_v1';
 
   function render() {
@@ -326,7 +328,9 @@
       const cell = add(summary, 'div');
       add(cell,'dt',label); add(cell,'dd',value);
     }
-    if (brokerBasis()) {
+    if (historicalBasis()) {
+      add(result, 'p', 'London Strategic Edge · historical split-adjusted GBP price returns · through ' + day(report.latest_scheduled_date) + '. FX uses dated ECB reference rates. Market closes vary by venue.', 'meridian-basis');
+    } else if (brokerBasis()) {
       const scheduled = report.latest_scheduled_date ? ` · Latest scheduled slot ${day(report.latest_scheduled_date)}` : '';
       add(result, 'p', `Trading 212 · 22:00 UTC capture window · GBP price returns${scheduled}. Quote age and corporate-action adjustments are unverified.`, 'meridian-basis');
     }
@@ -347,7 +351,7 @@
     const a = report.beta_attribution;
     if (!a) { add(panel,'p','Benchmark evidence unavailable.'); return; }
     const weight = n => n == null ? '—' : pct(100*n);
-    add(panel,'p','VUAG · GBP broker price returns · trailing ' + a.window + ' scheduled intervals' +
+    add(panel,'p','VUAG · ' + (historicalBasis() ? 'historical GBP price returns' : 'GBP broker price returns') + ' · trailing ' + a.window + ' scheduled intervals' +
       (a.start && a.end ? ' · ' + day(a.start) + ' – ' + day(a.end) : ''));
     add(panel,'p',a.beta == null ? 'Awaiting a shared sample of 60 returns with benchmark variation.' :
       'Covered contribution to ISA beta: ' + coeff(a.beta) + ' · ' + a.common + ' shared returns · ' +

@@ -30,6 +30,16 @@ class BrokerSyncDO(DurableObject):
                 if body:
                     receipt = json.loads(body)
             return await self.forecast_state(path, request.method, receipt)
+        if path == "/meridian-history":
+            if request.method == "POST":
+                encoded = await request.text()
+                if not encoded or len(encoded) > 120_000:
+                    return Response.json({"error": "history_invalid"}, status=400)
+                await self.ctx.storage.put("meridian-history", encoded)
+                return Response(None, status=204)
+            if request.method == "GET":
+                encoded = await self.ctx.storage.get("meridian-history")
+                return Response(encoded if isinstance(encoded, str) else "", status=200)
         if path == "/export-evidence" and request.method == "POST":
             return await self.export_evidence(request)
         if path == "/cutoff-holdings" and request.method == "POST":

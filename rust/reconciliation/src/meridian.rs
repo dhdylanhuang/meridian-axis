@@ -18,6 +18,8 @@ struct Request {
     snapshot: Value,
     reviewed: Option<Value>,
     broker_cutoff: Option<Value>,
+    #[serde(default)]
+    historical_prices: bool,
     beta_benchmark: Option<String>,
     #[serde(default)]
     beta_review: BTreeMap<String, Vec<String>>,
@@ -364,6 +366,32 @@ pub fn calculate_json(input: &str) -> Result<String> {
         };
         excluded.push(exclusion(ticker, name, value.as_ref(), &isa, reason, count));
     }
+    if request.historical_prices {
+        // Give larger holdings priority while keeping one comparable sample.
+        included.sort_by(|a, b| b.value.cmp(&a.value).then(a.ticker.cmp(b.ticker)));
+        let mut shared: Vec<_> = (left..right).collect();
+        included.retain(|holding| {
+            let candidate: Vec<_> = shared
+                .iter()
+                .copied()
+                .filter(|&i| holding.returns[i].is_some())
+                .collect();
+            if candidate.len() >= threshold {
+                shared = candidate;
+                true
+            } else {
+                excluded.push(exclusion(
+                    holding.ticker,
+                    labels[holding.ticker],
+                    Some(&holding.value),
+                    &isa,
+                    "insufficient_shared_history",
+                    candidate.len(),
+                ));
+                false
+            }
+        });
+    }
     included.sort_by_key(|h| h.ticker);
     let initial = common(&included.iter().collect::<Vec<_>>(), left, right);
     if included.len() > 1 && initial.len() >= threshold {
@@ -414,11 +442,20 @@ pub fn calculate_json(input: &str) -> Result<String> {
     } else {
         "available"
     };
-    let attribution = request.beta_benchmark.as_deref().map(|ticker|
-        beta::calculate(positions, &isa, &dates, &prices, &request.beta_review, ticker));
+    let attribution = request.beta_benchmark.as_deref().map(|ticker| {
+        beta::calculate(
+            positions,
+            &isa,
+            &dates,
+            &prices,
+            &request.beta_review,
+            ticker,
+            request.historical_prices,
+        )
+    });
     let mut report = json!({
         "beta_attribution":attribution,"method":"meridian_common_sample_v1", "state":state, "window":window, "minimum":MINIMUM,
-        "price_basis": if broker { "trading212_fixed_cutoff_gbp_price_v1" } else { "reviewed_gbp_total_return" },
+        "price_basis": if request.historical_prices { "lse_historical_gbp_price_v1" } else if broker { "trading212_fixed_cutoff_gbp_price_v1" } else { "reviewed_gbp_total_return" },
         "latest_scheduled_date":dates.last(),
         "sample_start":rows.first().map(|&i| dates[i]),
         "sample_end":rows.last().map(|&i| dates[i + 1]),
