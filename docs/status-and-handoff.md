@@ -1,6 +1,18 @@
 # Current status and handoff
 
-Reviewed **5 December 2026**. This file is the authoritative implementation snapshot. Dated delivery evidence and superseded instructions are retained in [historical checkpoints](status-history.md).
+Reviewed **6 December 2026**. This file is the authoritative implementation snapshot. Dated delivery evidence and superseded instructions are retained in [historical checkpoints](status-history.md).
+
+## Engineering handoff
+
+Start from GitHub `main`. Merge commit `6ed86d7` brought the production forecast and attribution sources into the repository and preserved the Risk display and Portfolio Changes behaviour. The Linux and Windows backend checks, PostgreSQL checks and Linux and macOS Worker checks passed. The integration required no production deployment. The public feasibility summary records the decision; the detailed research assessment remains in the original local feature branch. [Integration PR](https://github.com/dhdylanhuang/meridian-axis/pull/1)
+
+| Incoming task | Implementation entry point | Operating constraint |
+| --- | --- | --- |
+| Understand the price sample | [Broker cutoff and fill review](../backend/src/meridian/application/cutoff_holdings.py) | Evening GBP per-share marks. The workflow has no OHLCV or dividend-adjusted backfill. Preserve gaps and review exclusions. |
+| Trace a forecast or abstention | [Scheduled Mac check-in](../tools/forecast_check_in.py), [issue and settlement ledger](../tools/broker_forecast.py), [Rust fit](../rust/forecast/main.rs) | The Mac checks in over outbound HTTPS. Weekly fits and five-session settlements use matured data. Earlier decisions remain in the local SQLite ledger. |
+| Explain market exposure | [Rust beta attribution](../rust/reconciliation/src/meridian_beta.rs), [member view](../prototype/worker-feasibility/signin/meridian.js) | VUAG is the benchmark. Covered contributions use full ISA weights and a shared return sample. Uncovered exposure remains unknown. |
+
+The model transition concerns engineering ownership. The running research pilot remains price-only logistic regression with a historical-frequency baseline. Retain the zero-incremental-cost constraint and read-only broker scope. Deep learning and sentiment remain deferred. [Active pilot](price-only-forecast-pilot.md)
 
 ## Meridian portfolio beta attribution
 

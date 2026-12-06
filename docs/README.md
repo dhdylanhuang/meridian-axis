@@ -4,7 +4,7 @@ Requirements baseline **11 November 2026**, reconciled **13 November 2026**. Cur
 
 This is the working specification for Great Dyke Meridian. Its purpose is to let an unfamiliar contributor implement a bounded task without reconstructing a conversation or inventing financial definitions.
 
-For Meridian forecasting, start with the [active pilot](price-only-forecast-pilot.md), [Mac runner](mac-forecast-check-in.md) and [next delivery](next-milestone.md#meridian-price-review-and-market-exposure).
+For a new engineering model taking over the project, start with the [release handoff and code map](status-and-handoff.md#engineering-handoff). For Meridian forecasting, start with the [active pilot](price-only-forecast-pilot.md), [Mac runner](mac-forecast-check-in.md) and [next delivery](next-milestone.md#meridian-price-review-and-market-exposure).
 
 ## Reading routes
 
