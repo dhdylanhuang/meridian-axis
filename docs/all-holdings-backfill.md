@@ -22,3 +22,9 @@ Populate The Meridian from historical market closes for every identifiable listi
 - Interrupt and resume one batch and repeat a completed batch. Verify the prior complete report stays available until the replacement is complete. Record the actual acquisition time, source limits and free-tier consumption before expanding refresh frequency.
 
 The first engineering milestone is a complete holdings coverage report plus one end-to-end historical beta and correlation in the signed-in tab. Use the same ingestion job to cover the rest of the universe in this release.
+
+## London Strategic Edge for personal research
+
+The owner selected London Strategic Edge for personal ISA research. The provider issues a free key from its signed-in data dashboard. Store it in the login Keychain as a generic password with service name `AXIS London Strategic Edge`, or supply `LSE_KEY` through the local process environment. [Data dashboard](https://londonstrategicedge.com/data/) · [API documentation](https://londonstrategicedge.com/docs/) · [Personal data licence](https://londonstrategicedge.com/licence/)
+
+Use `python3 tools/lse_backfill.py usage` to check account access. The `search MARKET QUERY` subcommand looks up candidate listings. Supply a private JSON list of reviewed mappings with fields `listing`, `market`, `symbol` and `unit`. Confirm the venue, trading currency and share class before adding each mapping. Run `python3 tools/lse_backfill.py backfill MAPPINGS.json --start YYYY-MM-DD --end YYYY-MM-DD --output PRIVATE_CACHE`. The cache stores each validated CSV by content digest and logs the listing, requested dates, actual coverage, provider adjustment flag and retrieval time. Repeat a command with the same range to resume unfinished listings. The Rust analytics and dashboard publication steps consume a separately normalised price panel.
