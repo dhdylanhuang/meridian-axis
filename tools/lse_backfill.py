@@ -29,8 +29,11 @@ class NoRedirect(HTTPRedirectHandler):
 def key():
     value = os.environ.get("LSE_KEY")
     if not value:
-        result = subprocess.run(["security", "find-generic-password", "-s", SERVICE, "-w"],
-                                capture_output=True, text=True, timeout=10)
+        try:
+            result = subprocess.run(["security", "find-generic-password", "-s", SERVICE, "-w"],
+                                    capture_output=True, text=True, timeout=60)
+        except subprocess.TimeoutExpired as exc:
+            raise ValueError("Keychain access timed out. Approve the macOS prompt and retry.") from exc
         value = result.stdout.strip() if result.returncode == 0 else ""
     if not value or not value.isascii() or not value.isprintable() or any(c.isspace() for c in value):
         raise ValueError(f"Set LSE_KEY locally or save the key in macOS Keychain as {SERVICE!r}.")
@@ -149,7 +152,7 @@ def main():
                 raise ValueError("start must precede end")
             return backfill(token, args)
         if args.command == "search":
-            data, _ = request(token, "pairs", market=args.market, search=args.query)
+            data, _ = request(token, "pairs", market=args.market, q=args.query)
         else:
             data, _ = request(token, "usage")
         print(json.dumps(json.loads(data), indent=2))
