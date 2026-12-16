@@ -156,16 +156,23 @@ async function meridianRisk(snapshot, calculate) {
   let timer;
   try {
     const report = JSON.parse(await Promise.race([
-      calculate(snapshot, { window: 90, pair: null, pair_only: false }),
+      calculate(snapshot, { window: 90, pair: null, pair_only: false, historical: true }),
       new Promise((_, reject) => { timer = setTimeout(reject, 5000); }),
     ]));
     const { method, state, window, minimum, price_basis, n, scheduled, sample_start, sample_end,
-      covered_pct, excluded_pct, excluded, holdings = [], matrix, risk, clusters, group_totals } = report;
+      covered_pct, excluded_pct, excluded, holdings = [], matrix, order, risk, clusters, group_totals,
+      beta_attribution } = report;
+    const matrixOrder = order ?? holdings.map((_, i) => i);
     return {
       availability: state === "available" ? "available" : "unavailable",
       reason: state === "available" ? (risk ? null : "variance_unavailable") : state,
       method, window, minimum, price_basis, n, scheduled, sample_start, sample_end,
       covered_pct, excluded_pct, excluded,
+      correlation_matrix: matrix ? {
+        tickers: matrixOrder.map(i => holdings[i].ticker),
+        values: matrixOrder.map(i => matrixOrder.map(j => matrix[i][j])),
+      } : null,
+      beta_attribution: beta_attribution ?? null,
       clusters: (clusters ?? []).map((members, index) => ({
         id: index + 1, tickers: members.map(i => holdings[i].ticker),
         isa_weight_pct: group_totals[index].capital, covered_variance_pct: group_totals[index].risk,
@@ -351,7 +358,7 @@ export function exportMarkdown(data) {
     ">",
     "> **Explain what changed.** Compare the actual snapshots, separate net funding from the market/FX and other residual, and rank the biggest GBP and percentage-point moves. Use trade fills, income, units and return attribution where supported to explain moves. Distinguish changes in holdings value from independently measured investment performance. Identify which conclusions are conditional.",
     ">",
-    "> **Review concentration and sizing.** Check cash, single names, themes, sectors, countries, quote currencies and overlapping funds. Discuss size versus intended max, stop proximity, GBP downside to review levels, and correlated exposures only where Meridian has enough history. Flag risks you can see qualitatively even when statistics are unavailable. Do not equate a review level with a guaranteed exit price.",
+    "> **Review concentration and sizing.** Check cash, single names, themes, sectors, countries, quote currencies and overlapping funds. Discuss size versus intended max, stop proximity, GBP downside to review levels, and correlated exposures only where Meridian has enough history. Use the signed correlation matrix, clusters and VUAG beta contributions together. Account for excluded weights and the common sample. Flag risks you can see qualitatively even when statistics are unavailable. Do not equate a review level with a guaranteed exit price.",
     ">",
     "> **Look ahead.** Make a dated list for the next 30, 60 and 90 days covering catalysts, pre-clearance expiries, pending orders that need review, and the ISA tax-year deadline. Mark overdue items, identify missing dates, and distinguish confirmed dates from dates to verify. Obtain current issuer sources before adding new dates and cite them. Use the date of analysis for the calendar and state how old the snapshot is.",
     ">",
@@ -483,6 +490,31 @@ export function exportMarkdown(data) {
   if (risk.clusters?.length) lines.push(
     ...table(["Cluster", "Tickers", "ISA %", "Covered variance %"],
       risk.clusters.map(c => [c.id, c.tickers.join(", "), c.isa_weight_pct, c.covered_variance_pct])), "");
+  const matrix = risk.correlation_matrix;
+  if (matrix) {
+    const csvTicker = ticker => '"' + String(ticker).replace(/[\r\n]+/g, " ").replace(/"/g, '""') + '"';
+    lines.push("### Holdings correlation matrix", "",
+      "Signed Pearson correlations in Meridian cluster order, rounded to six decimal places. " +
+      "The lower triangle contains every unique pair. The upper triangle mirrors it.", "",
+      "```csv", "Ticker," + matrix.tickers.map(csvTicker).join(","),
+      ...matrix.values.map((row, i) => [csvTicker(matrix.tickers[i]),
+        ...row.slice(0, i + 1).map(value => value.toFixed(6))].join(",")), "```", "");
+  } else lines.push("Holdings correlation matrix unavailable for this sample.", "");
+  const beta = risk.beta_attribution;
+  if (beta) {
+    const percent = weight => weight == null ? null : (100 * weight).toFixed(4);
+    const coefficient = value => value == null ? null : value.toFixed(6);
+    lines.push("### Portfolio beta attribution", "",
+      "Benchmark " + cell(beta.benchmark) + " · " + cell(beta.common) + " shared daily returns" +
+      " · Sample " + cell(beta.sample_start) + " to " + cell(beta.sample_end) +
+      " · Covered ISA weight " + cell(percent(beta.covered_weight)) + "%" +
+      " · Covered contribution to ISA beta " + cell(coefficient(beta.beta)), "",
+      "Each contribution is the holding’s weight in the full ISA multiplied by its beta. " +
+      "The covered contributions sum to the reported covered beta before rounding.", "",
+      ...table(["Ticker", "ISA weight %", "Matched returns", "Beta", "Signed contribution", "Coverage"],
+        beta.holdings.map(h => [h.ticker, percent(h.weight), h.matched,
+          coefficient(h.beta), coefficient(h.contribution), h.reason ?? "Included"])), "");
+  } else lines.push("Portfolio beta attribution unavailable for this sample.", "");
   if (risk.excluded?.length) lines.push(
     ...table(["Excluded ticker", "ISA %", "Reason", "Available returns"],
       risk.excluded.map(h => [h.ticker, h.capital, h.reason, h.n])), "");

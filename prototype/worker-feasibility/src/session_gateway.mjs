@@ -1,3 +1,4 @@
+import { decodeHistory, HISTORY_LIMIT } from "./meridian_history.mjs";
 import { buildExport, exportMarkdown } from "./portfolio_export.mjs";
 
 // Application session transport. Provider/database secrets belong to the private owner.
@@ -6,6 +7,7 @@ const ROUTES = new Map([
   ["/api/v1/forecast/check-in", "POST"],
   ["/api/v1/forecast/inputs", "GET"],
   ["/api/v1/forecast/pending", "GET"],
+  ["/api/v1/forecast/meridian-history", "POST"],
   ["/api/v1/portfolio/forecast-run", "POST"],
   ["/api/v1/portfolio/forecast-status", "GET"],
   ["/api/v1/portfolio/snapshot", "GET"],
@@ -308,6 +310,21 @@ export default {
           return failure("runner_unconfigured", 503);
         }
         if (!await runnerAuthorized(request, env.FORECAST_RUNNER_TOKEN)) return failure("runner_unauthorized", 401);
+        if (url.pathname === "/api/v1/forecast/meridian-history") {
+          const bytes = await boundedBody(request, HISTORY_LIMIT);
+          let encoded;
+          try {
+            encoded = new TextDecoder("utf-8", {fatal:true}).decode(bytes);
+            await decodeHistory(encoded);
+          } catch {
+            return failure("history_invalid", 400);
+          }
+          const sync = env.SYNC.get(env.SYNC.idFromName("shared-isa"));
+          const saved = await sync.fetch(new Request("https://sync.internal/meridian-history",
+            {method:"POST", body:encoded}));
+          return saved.ok ? new Response(null,{status:204,headers:privateHeaders()})
+            : failure("history_unavailable",503);
+        }
         const body = await boundedBody(request, method === "POST" ? 16384 : 0);
         if (method === "POST") {
           if (body.length && request.headers.get("content-type") !== "application/json") {
@@ -381,7 +398,7 @@ export default {
       if (selection) {
         const [, window, a, b, basis] = selection;
         return await calculateMeridian(app, origin, headers, {
-          window: Number(window), pair: a == null ? null : [Number(a), Number(b)], pair_only: basis === "pair",
+          window: Number(window), pair: a == null ? null : [Number(a), Number(b)], pair_only: basis === "pair", historical: true,
         }, planning);
       }
       if (calculator) {

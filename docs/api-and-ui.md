@@ -423,6 +423,12 @@ ISA membership check, private/no-store headers and the same pinned source.
 The download starts with a copyable prompt for evidence checks, changes,
 portfolio sizing, risks and the forward calendar.
 
+The Meridian section uses the same 90-session historical GBP price analysis as
+the signed-in Meridian tab. It includes clusters, the signed Pearson matrix,
+covered variance contributions, VUAG beta attribution and sample exclusions.
+Markdown includes every unique correlation in a triangular CSV. JSON includes
+the full symmetric matrix and an ordered ticker list.
+
 ### Schema 2 changelog
 
 - Weights and top-position weights use exact saved GBP marks independently of

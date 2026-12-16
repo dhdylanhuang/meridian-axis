@@ -36,6 +36,7 @@
     position_ineligible: 'Position type or quantity is ineligible',
     missing_approved_series: 'No approved GBP total-return series',
     insufficient_holding_returns: 'Too few usable daily returns',
+    insufficient_shared_history: 'Insufficient overlap with the common sample',
     constant_holding: 'Constant holding returns',
     constant_on_common_sample: 'Constant on the common sample',
     insufficient_matched_returns: 'Too few matched returns in this window.',
@@ -233,6 +234,7 @@
   }
   let horizon = 90, order = 'global', cluster = -1, exclusionOpen = false, expanded = true;
   let matrixPanel, capitalPanel, detailPanel;
+  let showMatrixValues = false;
   const toolbar = el('meridian-window');
   const status = el('meridian-status');
   const result = el('meridian-result');
@@ -287,7 +289,7 @@
         const focus = basisFocus ? detailPanel.querySelector('[aria-pressed="true"]')
           : matrixPanel.querySelector(`[data-pair="${pair.join(',')}"]`);
         focus?.focus({preventScroll:true});
-        detailPanel.scrollIntoView({block:'nearest'});
+
       } else {
         cluster = (next.clusters ?? []).findIndex(group => group.join(',') === next.selected_cluster?.join(','));
         expanded = true;
@@ -312,6 +314,7 @@
     }
   }
 
+  const historicalBasis = () => report.price_basis === 'lse_historical_gbp_price_v1';
   const brokerBasis = () => report.price_basis === 'trading212_fixed_cutoff_gbp_price_v1';
 
   function render() {
@@ -326,28 +329,34 @@
       const cell = add(summary, 'div');
       add(cell,'dt',label); add(cell,'dd',value);
     }
-    if (brokerBasis()) {
+    if (historicalBasis()) {
+      add(result, 'p', 'London Strategic Edge · historical split-adjusted GBP price returns · through ' + day(report.latest_scheduled_date) + '. FX uses dated ECB reference rates. Market closes vary by venue.', 'meridian-basis');
+    } else if (brokerBasis()) {
       const scheduled = report.latest_scheduled_date ? ` · Latest scheduled slot ${day(report.latest_scheduled_date)}` : '';
       add(result, 'p', `Trading 212 · 22:00 UTC capture window · GBP price returns${scheduled}. Quote age and corporate-action adjustments are unverified.`, 'meridian-basis');
     }
-    betaAttribution();
-    exclusions(result);
-    const grid = add(result, 'div', null, 'meridian-grid');
-    matrixPanel = add(grid, 'section', null, 'meridian-panel');
-    capitalPanel = add(grid, 'section', null, 'meridian-panel');
+    matrixPanel = add(result, 'section', null, 'meridian-panel meridian-matrix-panel');
     detailPanel = add(result, 'section', null, 'meridian-panel meridian-history');
+    detailPanel.id = 'meridian-pair-history';
+    capitalPanel = add(result, 'section', null, 'meridian-panel meridian-capital-panel');
     matrix();
-    capital();
     history();
+    exclusions(result);
+    betaAttribution();
+    capital();
   }
 
   function betaAttribution() {
-    const panel = add(result, 'section', null, 'meridian-panel');
-    add(panel, 'h2', 'Portfolio beta attribution');
+    const disclosure = add(result, 'details', null, 'meridian-panel meridian-disclosure meridian-beta');
     const a = report.beta_attribution;
+    const label = add(disclosure, 'summary', 'Portfolio beta attribution');
+    add(label, 'span', a?.beta == null ? 'Collecting shared returns' :
+      coeff(a.beta) + ' vs VUAG · ' + pct(a.covered_weight * 100) + ' of ISA covered', 'meridian-beta-summary');
+    const panel = add(disclosure, 'div', null, 'meridian-beta-content');
     if (!a) { add(panel,'p','Benchmark evidence unavailable.'); return; }
+    add(panel,'p','Beta estimates how holdings move with VUAG. Each contribution is the holding’s beta multiplied by its ISA weight.');
     const weight = n => n == null ? '—' : pct(100*n);
-    add(panel,'p','VUAG · GBP broker price returns · trailing ' + a.window + ' scheduled intervals' +
+    add(panel,'p','VUAG · ' + (historicalBasis() ? 'historical GBP price returns' : 'GBP broker price returns') + ' · trailing ' + a.window + ' scheduled intervals' +
       (a.start && a.end ? ' · ' + day(a.start) + ' – ' + day(a.end) : ''));
     add(panel,'p',a.beta == null ? 'Awaiting a shared sample of 60 returns with benchmark variation.' :
       'Covered contribution to ISA beta: ' + coeff(a.beta) + ' · ' + a.common + ' shared returns · ' +
@@ -383,6 +392,8 @@
   }
 
   function matrix() {
+    const oldScroll = matrixPanel.querySelector?.('.meridian-heat-wrap');
+    const scroll = oldScroll ? [oldScroll.scrollLeft, oldScroll.scrollTop] : [0, 0];
     matrixPanel.replaceChildren();
     const head = add(matrixPanel, 'div', null, 'meridian-panel-head');
     add(head, 'h2', 'Holdings correlation');
@@ -394,26 +405,43 @@
     for (const [mode,label] of [['global','Clustered'], ['sector','Sector order']]) {
       button(toggle, label, () => { order = mode; matrix(); matrixPanel.querySelector('[aria-pressed=true]')?.focus(); }, order === mode);
     }
-    add(matrixPanel, 'p', order === 'global' ? (brokerBasis() ? 'Global average linkage · GBP daily log price returns' : 'Global average linkage · GBP daily log returns') : 'Average linkage within each sector');
+    const view = add(head, 'div', null, 'segmented');
+    view.setAttribute('role', 'group');
+    view.setAttribute('aria-label', 'Matrix view');
+    for (const [values,label] of [[false,'Heatmap'],[true,'Show values']]) {
+      const control = button(view, label, () => {
+        showMatrixValues = values;
+        matrix();
+        matrixPanel.querySelector('.meridian-matrix-view[aria-pressed="true"]')?.focus({preventScroll:true});
+      }, showMatrixValues === values);
+      control.className = 'meridian-matrix-view';
+    }
     const ordering = order === 'global' ? report.order : report.sector_order;
     const sectors = [...new Set(report.holdings.map(h => h.sector))].sort();
     const colour = k => colours[sectors.indexOf(report.holdings[k].sector) % colours.length];
-    add(matrixPanel, 'p', 'Swipe across to compare holdings. Tap a cell to inspect the pair.', 'meridian-swipe');
+    const describe = (a,b) => `${report.holdings[a].name} × ${report.holdings[b].name} · ρ ${coeff(report.matrix[a][b])} · ${report.n} matched returns`;
+    const pair = report.pair;
+    const selectedPair = add(matrixPanel,'div',null,'meridian-pair-readout');
+    const readout = add(selectedPair, 'p', describe(...pair), 'meridian-readout');
+    const link = add(selectedPair, 'a', 'Rolling history');
+    link.href = '#meridian-pair-history';
+    const legend = add(matrixPanel, 'div', null, 'meridian-legend');
+    add(legend,'span','Negative −1'); add(legend,'i'); add(legend,'span','+1 Positive');
+    add(legend,'span', `${ordering.length} holdings · Select a cell to inspect a pair`);
     const tableWrap = add(matrixPanel, 'div', null, 'meridian-heat-wrap');
     tableWrap.setAttribute('role', 'region');
     tableWrap.setAttribute('aria-label', 'Holdings correlation matrix, scrollable');
     tableWrap.tabIndex = 0;
-    const table = add(tableWrap, 'div', null, 'meridian-heat');
+    const table = add(tableWrap, 'div', null, 'meridian-heat' + (showMatrixValues ? ' meridian-heat-values' : ''));
     table.style.setProperty('--holdings', ordering.length);
-    add(table, 'span'); add(table, 'span', 'Holding');
+    add(table, 'span', null, 'meridian-axis-corner');
+    add(table, 'span', 'Holding', 'meridian-axis-heading');
     for (const k of ordering) {
       const col = add(table, 'span', report.holdings[k].ticker, 'meridian-col');
       col.style.setProperty('--sector',colour(k));
+      col.title = report.holdings[k].name;
     }
     const selected = report.clusters[cluster] ?? [];
-    const describe = (a,b) => `${report.holdings[a].name} × ${report.holdings[b].name} · ρ ${coeff(report.matrix[a][b])} · ${report.n} matched returns`;
-    const pair = report.pair;
-    const readout = add(matrixPanel, 'p', describe(...pair), 'meridian-readout');
     const gridButtons = new Map();
     ordering.forEach((a, row) => {
       const group = order === 'global' ? report.clusters.findIndex(g => g[0] === a) : -1;
@@ -465,10 +493,10 @@
         });
       });
     });
-    const legend = add(matrixPanel, 'div', null, 'meridian-legend');
-    add(legend,'span','−1'); add(legend,'i'); add(legend,'span','+1');
+    [tableWrap.scrollLeft, tableWrap.scrollTop] = scroll;
+    const sectorLegend = add(matrixPanel, 'div', null, 'meridian-legend');
     for (const [i,sector] of sectors.entries()) {
-      const label = add(legend,'span',sector,'meridian-sector');
+      const label = add(sectorLegend,'span',sector,'meridian-sector');
       label.style.setProperty('--sector',colours[i % colours.length]);
     }
   }

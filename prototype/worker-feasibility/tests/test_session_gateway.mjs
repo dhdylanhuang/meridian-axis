@@ -416,7 +416,22 @@ test("portfolio export checks membership, pins Meridian input, and renders priva
 test("Schema 2 derives weights without exposures and renders stale baseline and decision evidence", async () => {
   const { buildExport, exportMarkdown } = await import("../src/portfolio_export.mjs");
   const { inputs, changesReport, options } = await import("./fixtures/export_v2.mjs");
-  const result = await buildExport(inputs, changesReport, null, options);
+  const result = await buildExport(inputs, changesReport, (snapshot, request) => {
+    assert.deepEqual(request, {window:90, pair:null, pair_only:false, historical:true});
+    return JSON.stringify({
+      state:"available", price_basis:"lse_historical_gbp_price_v1",
+      holdings:[{ticker:"SYN"}, {ticker:"FND"}],
+      matrix:[[1,-0.3],[-0.3,1]], order:[1,0], risk:[60,40],
+      clusters:[[1,0]], group_totals:[{capital:"80",risk:100}],
+      beta_attribution:{benchmark:"VUAG",common:83,covered_weight:0.8,beta:0.4,
+        holdings:[{ticker:"SYN",weight:0.6,matched:83,beta:0.8,contribution:0.48},
+          {ticker:"FND",weight:0.2,matched:83,beta:-0.4,contribution:-0.08}]},
+    });
+  }, options);
+  assert.deepEqual(result.meridian_risk.correlation_matrix,
+    {tickers:["FND","SYN"],values:[[1,-0.3],[-0.3,1]]});
+  assert.deepEqual(result.meridian_risk.clusters[0].tickers, ["FND","SYN"]);
+  assert.equal(result.meridian_risk.beta_attribution.holdings[1].contribution,-0.08);
   assert.equal(result.schema_version, 2);
   assert.equal(result.exposures, null);
   assert.equal(result.comparison.reason, "baseline_stale");
@@ -437,6 +452,8 @@ test("Schema 2 derives weights without exposures and renders stale baseline and 
   assert.equal(result.pending_orders.rows[0].pre_clearance_expiry, "2026-12-02");
   assert.equal(result.trade_log.rows[0].realised_pnl_gbp, "4");
   const markdown = exportMarkdown(result);
+  assert.ok(markdown.includes('"SYN",-0.300000,1.000000'));
+  assert.ok(markdown.includes("Portfolio beta attribution") && markdown.includes("-0.080000"));
   assert.ok(markdown.indexOf("Copy this prompt") < markdown.indexOf("Portfolio at a glance"));
   for (const text of ["Synthetic &amp; Co", "baseline\\_stale", "Completed trades", "The Meridian risk"]) {
     assert.ok(markdown.includes(text), text);

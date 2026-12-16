@@ -1,3 +1,4 @@
+import { historicalInputs } from "./meridian_history.mjs";
 import gateway from './session_gateway.mjs';
 import { readForecastInputs, summarizeForecastInputs } from './forecast_inputs.mjs';
 import { portfolioChangesJSON, portfolioMeridianJSON, portfolioProjectionJSON, portfolioSectorRollupJSON, portfolioStressJSON, reconcileCashJSON } from './cash_reconciliation.mjs';
@@ -33,6 +34,19 @@ export default {
           && (!holdings[benchmark.ticker] || holdings[benchmark.ticker] === benchmark.isin);
         if (valid) holdings[benchmark.ticker] = benchmark.isin;
         const id = env.SYNC.idFromName("shared-isa");
+        const service = env.SYNC.get(id);
+        // Meridian and the AI brief explicitly request the same historical basis.
+        if (valid && options.historical) {
+          let historic = null;
+          try { historic = await historicalInputs(service, holdings, benchmark.ticker); }
+          catch { /* Keep broker analytics reachable if the archive cannot be read. */ }
+          if (historic) {
+            const {historical, ...view} = options;
+            return portfolioMeridianJSON(JSON.stringify({
+              snapshot, now: new Date().toISOString(), ...view, ...historic,
+            }));
+          }
+        }
         const reply = await env.SYNC.get(id).fetch(new Request("https://sync.internal/cutoff-holdings", {
           method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ holdings, attribution_review: valid }),
         }));
@@ -44,8 +58,9 @@ export default {
           if (fallback.ok) panel = await fallback.json();
         }
         const {review, ...broker_cutoff} = panel;
+        const {historical, ...view} = options;
         return portfolioMeridianJSON(JSON.stringify({
-          snapshot, broker_cutoff, beta_review: review || {}, beta_benchmark: valid ? benchmark.ticker : null, now: new Date().toISOString(), ...options,
+          snapshot, broker_cutoff, beta_review: review || {}, beta_benchmark: valid ? benchmark.ticker : null, now: new Date().toISOString(), ...view,
         }));
       },
       projections: portfolioProjectionJSON,

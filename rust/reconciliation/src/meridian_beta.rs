@@ -76,6 +76,7 @@ pub(super) fn calculate(
     prices: &PriceRows,
     review: &Reviews,
     benchmark: &str,
+    historical: bool,
 ) -> Value {
     let n = dates.len().saturating_sub(1);
     let bench = series(prices, review, benchmark, n);
@@ -104,9 +105,31 @@ pub(super) fn calculate(
             }
         })
         .collect();
-    let cohort: Vec<_> = (0..rows.len())
+    let mut cohort: Vec<_> = (0..rows.len())
         .filter(|&k| rows[k].eligible && rows[k].matched >= MINIMUM)
         .collect();
+    if historical {
+        cohort.sort_by(|&a, &b| {
+            rows[b]
+                .weight
+                .unwrap()
+                .total_cmp(&rows[a].weight.unwrap())
+                .then(rows[a].ticker.cmp(&rows[b].ticker))
+        });
+        let mut shared: Vec<_> = (left..n).filter(|&i| bench[i].is_some()).collect();
+        cohort.retain(|&k| {
+            let candidate: Vec<_> = shared
+                .iter()
+                .copied()
+                .filter(|&i| rows[k].returns[i].is_some())
+                .collect();
+            if candidate.len() < MINIMUM {
+                return false;
+            }
+            shared = candidate;
+            true
+        });
+    }
     let (sample, betas) = estimate(&rows, &bench, &cohort, n);
     let total = |b: &[f64]| {
         cohort
@@ -121,12 +144,12 @@ pub(super) fn calculate(
             contributions[k] = Some(v);
         }
     }
-    let holdings: Vec<_> = rows.iter().zip(contributions).map(|(r,b)| json!({
+    let holdings: Vec<_> = rows.iter().zip(contributions).enumerate().map(|(k,(r,b))| json!({
         "ticker":r.ticker,"name":r.name,"weight":r.weight,"matched":r.matched,"beta":b,
         "contribution":b.and_then(|v| r.weight.map(|w| w*v)),
         "reason": if b.is_some(){None} else if !r.eligible {Some("ineligible holding")}
             else if r.matched<MINIMUM {Some("short matched history")}
-            else if sample.len()<MINIMUM {Some("short shared sample")} else {Some("flat benchmark")}
+            else if !cohort.contains(&k) || sample.len()<MINIMUM {Some("short shared sample")} else {Some("flat benchmark")}
     })).collect();
     let history: Vec<_> = (MINIMUM..=n)
         .map(|end| {
@@ -163,7 +186,15 @@ mod tests {
         review.get_mut("long").unwrap()[40] = "split".into();
         let positions: Vec<_> = [("long","40"),("offset","20"),("missing","30")].iter()
             .map(|(t,w)|json!({"ticker":t,"quantity":"1","account_currency":"GBP","current_value":w,"instrument_type":"STOCK"})).collect();
-        let result = calculate(&positions, &100.into(), &days, &prices, &review, "index");
+        let result = calculate(
+            &positions,
+            &100.into(),
+            &days,
+            &prices,
+            &review,
+            "index",
+            true,
+        );
         assert_eq!(result["common"], 77);
         assert!((result["covered_weight"].as_f64().unwrap() - 0.6).abs() < 1e-12);
         assert!((result["beta"].as_f64().unwrap() - 0.6).abs() < 1e-12);
