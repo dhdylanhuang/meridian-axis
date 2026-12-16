@@ -353,7 +353,7 @@ test("Meridian requires an approved snapshot and bounds analysis options", async
   const planning = { meridian(snapshot, options) {
     runs++;
     assert.equal(snapshot.status, "synthetic");
-    assert.deepEqual(options, { window: 90, pair: [0, 2], pair_only: true });
+    assert.deepEqual(options, { window: 90, pair: [0, 2], pair_only: true, historical: true });
     return '{"state":"available"}';
   } };
   const valid = request(path + "?window=90&pair=0,2&basis=pair", { method: "GET", headers: { cookie: "synthetic" } });

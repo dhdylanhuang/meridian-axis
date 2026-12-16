@@ -157,7 +157,7 @@ async function meridianRisk(snapshot, calculate) {
   try {
     const report = JSON.parse(await Promise.race([
       calculate(snapshot, { window: 90, pair: null, pair_only: false, historical: true }),
-      new Promise((_, reject) => { timer = setTimeout(reject, 5000); }),
+      new Promise((_, reject) => { timer = setTimeout(reject, 10000); }),
     ]));
     const { method, state, window, minimum, price_basis, n, scheduled, sample_start, sample_end,
       covered_pct, excluded_pct, excluded, holdings = [], matrix, order, risk, clusters, group_totals,

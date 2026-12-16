@@ -1,4 +1,4 @@
-import { historicalInputs } from "./meridian_history.mjs";
+import { historicalInputs, mergeHistoricalWithCutoff } from "./meridian_history.mjs";
 import gateway from './session_gateway.mjs';
 import { readForecastInputs, summarizeForecastInputs } from './forecast_inputs.mjs';
 import { portfolioChangesJSON, portfolioMeridianJSON, portfolioProjectionJSON, portfolioSectorRollupJSON, portfolioStressJSON, reconcileCashJSON } from './cash_reconciliation.mjs';
@@ -35,15 +35,23 @@ export default {
         if (valid) holdings[benchmark.ticker] = benchmark.isin;
         const id = env.SYNC.idFromName("shared-isa");
         const service = env.SYNC.get(id);
-        // Meridian and the AI brief explicitly request the same historical basis.
+        // Meridian and the AI brief explicitly request the same historical basis,
+        // extended forward with Trading 212 22:00 UTC cutoff captures.
         if (valid && options.historical) {
-          let historic = null;
-          try { historic = await historicalInputs(service, holdings, benchmark.ticker); }
-          catch { /* Keep broker analytics reachable if the archive cannot be read. */ }
+          const [historicResult, cutoffResult] = await Promise.allSettled([
+            historicalInputs(service, holdings, benchmark.ticker),
+            service.fetch(new Request("https://sync.internal/cutoff-holdings", {
+              method: "POST", headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ holdings, attribution_review: valid }),
+            })).then(r => (r.ok ? r.json() : null)),
+          ]);
+          const historic = historicResult.status === "fulfilled" ? historicResult.value : null;
+          const cutoff = cutoffResult.status === "fulfilled" ? cutoffResult.value : null;
           if (historic) {
             const {historical, ...view} = options;
+            const combined = mergeHistoricalWithCutoff(historic, cutoff);
             return portfolioMeridianJSON(JSON.stringify({
-              snapshot, now: new Date().toISOString(), ...view, ...historic,
+              snapshot, now: new Date().toISOString(), ...view, ...combined,
             }));
           }
         }

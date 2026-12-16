@@ -1,6 +1,15 @@
 # Current status and handoff
 
-Reviewed **6 December 2026**. This file is the authoritative implementation snapshot. Dated delivery evidence and superseded instructions are retained in [historical checkpoints](status-history.md).
+Reviewed **16 December 2026**. This file is the authoritative implementation snapshot. Dated delivery evidence and superseded instructions are retained in [historical checkpoints](status-history.md).
+
+## Meridian historical backfill & Trading 212 continuation · 16 December 2026
+
+Merged `plan/meridian-all-holdings-backfill` (commits `9564383` through `1f77f95`) into `main`, updated the London Strategic Edge backfill through **2026-12-15** (`67` series, `253` sessions), and wired the gateway to automatically extend the backfilled series forward using Trading 212's `22:00 UTC` `cutoff-holdings` captures (`mergeHistoricalWithCutoff` in `prototype/worker-feasibility/src/meridian_history.mjs` and `session_gateway_runtime.mjs`).
+
+Each holding's post-backfill Trading 212 GBP marks are anchored to the backfill on the latest overlapping `"ok"` session (`LSE_anchor / T212_anchor`), preserving continuous daily log returns across the boundary and capping the combined grid at `253` dates. The `meridianRisk` export timeout in `portfolio_export.mjs` was also raised from `5s` to `10s` to avoid `BrokerSyncDO` lock-contention timeouts during AI brief generation.
+
+- **Tests**: `node --test prototype/worker-feasibility/tests/test_meridian_history.mjs prototype/worker-feasibility/tests/test_session_gateway.mjs` passed `34/34` checks.
+- **Deployment & live verification**: Gateway `meridian-axis-session-gateway` deployed (`4f29c4fc-247e-4879-a83e-aea2aff6b158`); `/health` returned `200` with `X-Meridian-Reconciliation: rust-wasm-ready`; anonymous requests to `/api/v1/portfolio/meridian?window=90` and `/api/v1/portfolio/export?format=markdown` returned `401`. An authenticated live check (immediately revoked) verified `state: available`, `latest_scheduled_date: 2026-12-16`, `n: 80` (`2026-08-11` to `2026-12-10`), `covered_pct: 86.7984`, `trade_log.count: 542`, and `pending_orders` + `Holdings correlation matrix` + `Portfolio beta attribution` in the Markdown export.
 
 ## Engineering handoff
 
